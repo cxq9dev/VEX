@@ -296,15 +296,27 @@ fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
 }
 
 fn allowed_response_url(url: &Url) -> bool {
-    is_release_host(url) || mirror_attachment(url).is_some()
+    is_release_host(url)
+        || mirror_attachment(url).is_some()
+        || (is_github() && is_githubusercontent_host(url))
 }
 
 fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
     // VEX Hub serves metadata directly. Only the requested attachment may redirect.
-    let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) else {
-        return false;
-    };
-    original.as_str() == format!("{}/download/{tag}/{name}", RELEASE_PAGE)
+    if let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) {
+        return original.as_str() == format!("{}/download/{tag}/{name}", RELEASE_PAGE);
+    }
+    // GitHub redirects a release asset to its signed asset CDN. Only an exact
+    // asset URL of the configured release page may start that redirect chain.
+    if is_github() && is_githubusercontent_host(next) {
+        if let Some(original) = previous.first() {
+            return original.scheme() == "https"
+                && original.host_str() == Some("github.com")
+                && original.port().is_none()
+                && original.as_str().starts_with(&format!("{}/download/", RELEASE_PAGE));
+        }
+    }
+    false
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {

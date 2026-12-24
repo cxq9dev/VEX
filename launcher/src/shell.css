@@ -449,7 +449,6 @@ html[dir="rtl"] .nav-item {
 
 /* footer action bar */
 .actionbar {
-  height: var(--footer-height);
   flex: none;
   display: flex;
   align-items: center;

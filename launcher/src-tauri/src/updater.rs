@@ -1721,7 +1721,7 @@ mod tests {
         let attachment = url(&format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7/16108/SHA256SUMS.txt"));
         for original in [
             &format!("{RELEASE_API}/latest"),
-            "https://github.com/cxq9dev/VEX/releases/download/v0.7.7/SHA256SUMS.txt",
+            "https://github.com/other/releases/download/v0.7.7/SHA256SUMS.txt",
         ] {
             assert!(!allowed_redirect(&[url(original)], &attachment));
         }

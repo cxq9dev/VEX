@@ -2,22 +2,26 @@
 use super::*;
 use serde::de::DeserializeOwned;
 
-// v0.4.15 introduced the shared launcher/core build stamp.
-const FIRST_PAIRED_BUILD: &str = "0.4.15";
+// First VEX release with the shared launcher/core build stamp.
+const FIRST_PAIRED_BUILD: &str = "0.1.0";
 
 pub(super) fn stable(tag: &str) -> Option<SemVer> {
     let version = parse_semver(tag)?;
     (tag == format!("v{}.{}.{}", version.major, version.minor, version.patch)).then_some(version)
 }
 
-fn rollback_version(tag: &str) -> Result<SemVer> {
-    let version = stable(tag).context("Choose a stable release tag such as v0.6.2")?;
+fn rollback_version_before(tag: &str, current: &str) -> Result<SemVer> {
+    let version = stable(tag).context("Choose a stable release tag such as v0.1.0")?;
     ensure!(
         version >= parse_semver(FIRST_PAIRED_BUILD).unwrap()
-            && version < parse_semver(CURRENT_VERSION).context("Invalid launcher version")?,
+            && version < parse_semver(current).context("Invalid launcher version")?,
         "Choose an older VEX release from v{FIRST_PAIRED_BUILD} onward"
     );
     Ok(version)
+}
+
+fn rollback_version(tag: &str) -> Result<SemVer> {
+    rollback_version_before(tag, CURRENT_VERSION)
 }
 
 pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -> Result<String> {
@@ -148,16 +152,20 @@ pub(super) fn rollback(tag: &str) -> Result<UpdateInfo> {
     release(Some(tag)).with_context(|| format!("Could not verify {tag}"))
 }
 
-fn eligible(releases: Vec<ReleaseMetadata>) -> Vec<UpdateInfo> {
+fn eligible_before(releases: Vec<ReleaseMetadata>, current: &str) -> Vec<UpdateInfo> {
     let mut versions = std::collections::BTreeMap::new();
     for release in releases {
-        if let Ok(version) = rollback_version(&release.tag_name)
+        if let Ok(version) = rollback_version_before(&release.tag_name, current)
             && let Ok(info) = info(release, None)
         {
             versions.entry(version).or_insert(info);
         }
     }
     versions.into_values().rev().collect()
+}
+
+fn eligible(releases: Vec<ReleaseMetadata>) -> Vec<UpdateInfo> {
+    eligible_before(releases, CURRENT_VERSION)
 }
 
 pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
@@ -199,7 +207,11 @@ pub(super) fn launcher_backup(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn verify_pair(tag: &str, core: &[u8], launcher: &[u8]) -> Result<()> {
-    let version = rollback_version(tag)?;
+    verify_pair_before(tag, CURRENT_VERSION, core, launcher)
+}
+
+fn verify_pair_before(tag: &str, current: &str, core: &[u8], launcher: &[u8]) -> Result<()> {
+    let version = rollback_version_before(tag, current)?;
     ensure!(
         build_stamp(core)? == build_stamp(launcher)?,
         "Launcher and runner builds do not match"
@@ -245,6 +257,8 @@ mod tests {
         }
     }
 
+    const TEST_CURRENT: &str = "0.9.2";
+
     #[test]
     fn accepts_only_canonical_paired_older_versions() {
         for tag in [
@@ -256,13 +270,15 @@ mod tests {
             "v0.5.0/../",
             "v0.5.0+local",
             "v0.5.1-beta",
-            "v0.4.14",
+            "v0.0.9",
             "v999.0.0",
-            &format!("v{CURRENT_VERSION}"),
+            &format!("v{TEST_CURRENT}"),
         ] {
-            assert!(rollback_version(tag).is_err(), "{tag}");
+            assert!(rollback_version_before(tag, TEST_CURRENT).is_err(), "{tag}");
         }
-        assert!(rollback_version("v0.4.15").is_ok());
+        assert!(rollback_version_before("v0.1.0", TEST_CURRENT).is_ok());
+        // With the real 0.1.0 current version there is no older paired release yet.
+        assert!(rollback_version("v0.1.0").is_err());
     }
 
     #[test]
@@ -277,7 +293,7 @@ mod tests {
         input[6].assets.pop();
         input[7].assets.remove(0);
         assert_eq!(
-            eligible(input)
+            eligible_before(input, TEST_CURRENT)
                 .into_iter()
                 .map(|i| i.latest_version)
                 .collect::<Vec<_>>(),
@@ -308,10 +324,10 @@ mod tests {
         for word in [0xfeef04bdu32, 0x10000, 5, 0, 5, 0] {
             exe.extend(word.to_le_bytes());
         }
-        verify_pair("v0.5.0", core, &exe).unwrap();
-        assert!(verify_pair("v0.5.1", core, &exe).is_err());
+        verify_pair_before("v0.5.0", TEST_CURRENT, core, &exe).unwrap();
+        assert!(verify_pair_before("v0.5.1", TEST_CURRENT, core, &exe).is_err());
         exe[20] = b'f';
-        assert!(verify_pair("v0.5.0", core, &exe).is_err());
+        assert!(verify_pair_before("v0.5.0", TEST_CURRENT, core, &exe).is_err());
         assert!(build_stamp(b"MZ...VEX-BUILD-ID:dev;").is_err());
     }
 

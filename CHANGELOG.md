@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0 - VEX initial release
+
+- Rebranded identity: VEX name, new violet/cyan V logo (launcher icon, splash, titlebar, installer icon).
+- Launcher version set to 0.1.0 and release channel made configurable at build time (`VEX_RELEASE_HOST`, `VEX_RELEASE_REPO`, `VEX_RELEASE_ASSET`).
+- Update checker now picks the newest stable release that actually ships the archive and `SHA256SUMS.txt`, and supports Gitea/Forgejo attachment redirects with or without a numeric id.
+
 ## 0.9.2 - Flat frame pacing, DualSense support, mod profiles and Vietnamese
 
 ⚠️ AMD Radeon support is experimental (RDNA 2 or newer). Even high-end GPUs may crash, show missing textures or fail to start. Start with FSR and frame generation off.

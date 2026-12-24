@@ -236,7 +236,7 @@ fn is_release_host(url: &Url) -> bool {
         && url.host_str() == Some(RELEASE_HOST)
 }
 
-// Forgejo redirects each asset to a numbered attachment on lucia.st (#2490).
+// Forgejo redirects each asset to a numbered attachment on cdn.vexhub.dev (#2490).
 // This host may serve the requested file, but cannot supply release metadata.
 // Both the historical `/git/<owner>/<repo>/` and current `/releases/<repo>/`
 // attachment layouts are accepted, for the configured release repository.
@@ -245,7 +245,7 @@ fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
     // Forgejo's attachment host uses the bare repo name, without the `github/`
     // namespace prefix, and may omit the numeric attachment id.
     let repo_name = RELEASE_REPO.rsplit('/').next().unwrap_or(RELEASE_REPO);
-    let mirror_prefix = format!("https://lucia.st/releases/{repo_name}/");
+    let mirror_prefix = format!("https://cdn.vexhub.dev/releases/{repo_name}/");
     let path = full.strip_prefix(&mirror_prefix)?;
     let (tag, rest) = path.split_once('/')?;
     let (id, name) = match rest.split_once('/') {
@@ -275,7 +275,7 @@ fn allowed_response_url(url: &Url) -> bool {
 }
 
 fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
-    // GTA Hub serves metadata directly. Only the requested attachment may redirect.
+    // VEX Hub serves metadata directly. Only the requested attachment may redirect.
     let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) else {
         return false;
     };
@@ -803,7 +803,7 @@ impl UpdateTarget<'_> {
     }
 }
 
-/// Resolve the selected tag again from GTA Hub before installing.
+/// Resolve the selected tag again from VEX Hub before installing.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
     let info = match version {
         Some(tag) => history::rollback(tag)?,
@@ -857,12 +857,12 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_gtahub_can_supply_release_metadata_and_assets() {
+    fn only_vexhub_can_supply_release_metadata_and_assets() {
         assert!(allowed_update_url(RELEASE_API));
         for origin in [
             "https://git.vex.build", "https://download.vex.build",
             "https://github.com", "https://api.github.com", "https://objects.githubusercontent.com",
-            "https://git.gtahub.st:8443", "https://user@git.gtahub.st", "http://git.gtahub.st",
+            "https://git.vexhub.dev:8443", "https://user@git.vexhub.dev", "http://git.vexhub.dev",
         ] {
             assert!(!allowed_update_url(origin));
             assert!(!allowed_redirect(&[url(RELEASE_API)], &url(origin)));
@@ -1596,7 +1596,7 @@ mod tests {
         ] {
             let original = url(&format!("{RELEASE_PAGE}/download/{tag}/{name}"));
             let attachment = url(&format!(
-                "https://lucia.st/releases/VEX/{tag}/{id}/{name}"
+                "https://cdn.vexhub.dev/releases/VEX/{tag}/{id}/{name}"
             ));
             assert!(allowed_update_url(original.as_str()));
             assert!(!allowed_update_url(attachment.as_str()));
@@ -1610,7 +1610,7 @@ mod tests {
         for tag in ["v1.2.3-beta.2", "v1.2.3-rc.10"] {
             let original = url(&format!("{}/download/{tag}/{ASSET_NAME}", RELEASE_PAGE));
             let next = url(&format!(
-                "https://lucia.st/releases/VEX/{tag}/1/{ASSET_NAME}"
+                "https://cdn.vexhub.dev/releases/VEX/{tag}/1/{ASSET_NAME}"
             ));
             assert!(allowed_redirect(&[original], &next));
         }
@@ -1619,7 +1619,7 @@ mod tests {
             "v1.2.3-rc.1.2", "v1.2.3-beta.1+meta", "v1.2.3-rc.-1",
         ] {
             let next = url(&format!(
-                "https://lucia.st/releases/VEX/{tag}/1/{ASSET_NAME}"
+                "https://cdn.vexhub.dev/releases/VEX/{tag}/1/{ASSET_NAME}"
             ));
             assert!(!allowed_response_url(&next), "{tag}");
         }
@@ -1631,24 +1631,24 @@ mod tests {
             &format!("{RELEASE_PAGE}/download/v0.7.7/SHA256SUMS.txt"),
         )];
         for target in [
-            "http://lucia.st/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st.evil.example/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st@evil.example/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
-            "https://user:pass@lucia.st/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st:8443/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/other/vex/v0.7.7/16108/SHA256SUMS.txt",
-            &format!("https://lucia.st/releases/VEX/v0.7.7/bad/SHA256SUMS.txt"),
-            &format!("https://lucia.st/releases/VEX/v0.7.7//SHA256SUMS.txt"),
-            &format!("https://lucia.st/releases/VEX/v0.7.7/16108/SHA256SUMS.txt/extra"),
-            &format!("https://lucia.st/releases/VEX/v0.7.7/16108/SHA256SUMS.txt?other"),
+            "http://cdn.vexhub.dev/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
+            "https://cdn.vexhub.dev.evil.example/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
+            "https://cdn.vexhub.dev@evil.example/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
+            "https://user:pass@cdn.vexhub.dev/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
+            "https://cdn.vexhub.dev:8443/git/vex/vex/v0.7.7/16108/SHA256SUMS.txt",
+            "https://cdn.vexhub.dev/git/other/vex/v0.7.7/16108/SHA256SUMS.txt",
+            &format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7/bad/SHA256SUMS.txt"),
+            &format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7//SHA256SUMS.txt"),
+            &format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7/16108/SHA256SUMS.txt/extra"),
+            &format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7/16108/SHA256SUMS.txt?other"),
         ] {
             let next = url(target);
             assert!(!allowed_redirect(&previous, &next), "{target}");
             assert!(!allowed_response_url(&next), "{target}");
         }
         for target in [
-            &format!("https://lucia.st/releases/VEX/v0.7.6/14986/SHA256SUMS.txt"),
-            &format!("https://lucia.st/releases/VEX/v0.7.7/16105/{ASSET_NAME}"),
+            &format!("https://cdn.vexhub.dev/releases/VEX/v0.7.6/14986/SHA256SUMS.txt"),
+            &format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7/16105/{ASSET_NAME}"),
             "https://github.com/cxq9dev/VEX/releases/download/v0.7.7/SHA256SUMS.txt",
         ] {
             assert!(!allowed_redirect(&previous, &url(target)), "{target}");
@@ -1657,7 +1657,7 @@ mod tests {
 
     #[test]
     fn mirror_attachment_is_terminal_and_cannot_serve_metadata_or_github() {
-        let attachment = url(&format!("https://lucia.st/releases/VEX/v0.7.7/16108/SHA256SUMS.txt"));
+        let attachment = url(&format!("https://cdn.vexhub.dev/releases/VEX/v0.7.7/16108/SHA256SUMS.txt"));
         for original in [
             &format!("{RELEASE_API}/latest"),
             "https://github.com/cxq9dev/VEX/releases/download/v0.7.7/SHA256SUMS.txt",
@@ -1674,7 +1674,7 @@ mod tests {
     #[ignore]
     fn mirror_release_is_usable() {
         let info = check().expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
+        assert_eq!(info.source, "git.vexhub.dev");
         assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
         assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
         println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);

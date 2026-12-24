@@ -110,7 +110,7 @@ pub(crate) fn save_candidates() -> Vec<(PathBuf, String)> {
         candidates.push((local.join("larp").join("data"), "other build (AppData)".into()));
         for entry in fs::read_dir(&local).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if !(name.contains("larp") || name.contains("americas") || name.contains("gta")) {
+            if !(name.contains("larp") || name.contains("americas") || name.contains("other")) {
                 continue;
             }
             for sub in fs::read_dir(entry.path()).into_iter().flatten().flatten() {

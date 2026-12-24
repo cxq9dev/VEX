@@ -767,7 +767,7 @@ fn character_colour() -> Option<ControllerOption> {
     use crate::vehicle::Character;
     let option = |who| match who {
         Character::Jason => ControllerOption::JasonLightBar,
-        Character::Lucia => ControllerOption::LuciaLightBar,
+        Character::PlayerTwo => ControllerOption::PlayerTwoLightBar,
     };
     super::seat::now().character.map(option)
 }
@@ -4267,7 +4267,7 @@ mod tests {
         struct Reset;
         impl Drop for Reset {
             fn drop(&mut self) {
-                for o in [ControllerOption::LightBarColor, ControllerOption::JasonLightBar, ControllerOption::LuciaLightBar, ControllerOption::LightBar] {
+                for o in [ControllerOption::LightBarColor, ControllerOption::JasonLightBar, ControllerOption::PlayerTwoLightBar, ControllerOption::LightBar] {
                     options::set(o, None);
                 }
                 TEST_CHARACTER.set(None);
@@ -4278,14 +4278,14 @@ mod tests {
         let (red, green, white) = (Some(title_presets::LIGHTBAR_RED), Some([0, 0xFF, 0]), Some(title_presets::LIGHTBAR_WHITE));
         options::set(ControllerOption::LightBarColor, Some(5.0));
         options::set(ControllerOption::JasonLightBar, Some(2.0));
-        // Nobody known, or Lucia with nothing of her own: Light Bar Color.
+        // Nobody known, or PlayerTwo with nothing of her own: Light Bar Color.
         assert_eq!(lightbar(), green);
-        TEST_CHARACTER.set(Some(ControllerOption::LuciaLightBar));
+        TEST_CHARACTER.set(Some(ControllerOption::PlayerTwoLightBar));
         assert_eq!(lightbar(), green);
         TEST_CHARACTER.set(Some(ControllerOption::JasonLightBar));
         assert_eq!(lightbar(), red);
-        options::set(ControllerOption::LuciaLightBar, Some(7.0));
-        TEST_CHARACTER.set(Some(ControllerOption::LuciaLightBar));
+        options::set(ControllerOption::PlayerTwoLightBar, Some(7.0));
+        TEST_CHARACTER.set(Some(ControllerOption::PlayerTwoLightBar));
         assert_eq!(lightbar(), white);
         // Also without a Light Bar Color.
         options::set(ControllerOption::LightBarColor, None);
@@ -4298,7 +4298,7 @@ mod tests {
         title_lightbar_effect(2, &[0; 16]);
         assert_eq!(lightbar(), white);
         // Nonsense is no colour.
-        options::set(ControllerOption::LuciaLightBar, Some(99.0));
+        options::set(ControllerOption::PlayerTwoLightBar, Some(99.0));
         assert_eq!(lightbar(), Some(LIGHTBAR_DEFAULT), "the title's own, after its police lights");
         set_title_lightbar(TitleBar::Never);
         assert_eq!(lightbar(), None);

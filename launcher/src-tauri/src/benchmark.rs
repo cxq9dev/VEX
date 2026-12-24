@@ -27,14 +27,14 @@ use crate::{
 const VERSION: &str = "0.7.3.post1";
 const PACKAGE: &str = "virage-v0.7.3.post1-win-x64";
 // Built from audited VIrage v0.7.3 source (commit 051e97ea + shutdown/warmup fixes)
-// and pinned to the GTA Hub release that ships this package.
+// and pinned to the VEX Hub release that ships this package.
 const SHA256: &str = "6cf62eefc08fa4f4b754e2d645f490c2cffeb32c93f35244c0749e9d197d1423";
 
 const PACKAGE_URL: &str =
-    "https://git.gtahub.st/cxq9dev/VEX/releases/download/v0.9.0/virage-v0.7.3.post1-win-x64.zip";
+    "https://git.vexhub.dev/cxq9dev/VEX/releases/download/v0.9.0/virage-v0.7.3.post1-win-x64.zip";
 
 fn package_redirect(url: &str) -> bool {
-    let Some((id, file)) = url.strip_prefix("https://lucia.st/git/vex/vex/v0.9.0/")
+    let Some((id, file)) = url.strip_prefix("https://cdn.vexhub.dev/git/vex/vex/v0.9.0/")
         .and_then(|path| path.split_once('/')) else {
         return false;
     };
@@ -42,10 +42,10 @@ fn package_redirect(url: &str) -> bool {
 }
 
 #[test]
-fn benchmark_package_only_accepts_its_gtahub_attachment() {
-    let target = format!("https://lucia.st/git/vex/vex/v0.9.0/18745/{PACKAGE}.zip");
+fn benchmark_package_only_accepts_its_vexhub_attachment() {
+    let target = format!("https://cdn.vexhub.dev/git/vex/vex/v0.9.0/18745/{PACKAGE}.zip");
     assert!(package_redirect(&target));
-    assert!(!package_redirect(&target.replace("lucia.st", "example.org")));
+    assert!(!package_redirect(&target.replace("cdn.vexhub.dev", "example.org")));
     assert!(!package_redirect(&target.replace("v0.9.0", "v0.9.1")));
     assert!(!package_redirect(&target.replace(PACKAGE, "other")));
 }

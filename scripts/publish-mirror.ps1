@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-Copies a GitHub release of VEX to the git.gtahub.st mirror (Forgejo), which the launcher's updater uses when GitHub is down.
+Copies a GitHub release of VEX to the git.vexhub.dev mirror (Forgejo), which the launcher's updater uses when GitHub is down.
 
 .DESCRIPTION
-Pushes main and all tags to https://git.gtahub.st/vex/vex, creates the release for -Tag with the
+Pushes main and all tags to https://git.vexhub.dev/vex/vex, creates the release for -Tag with the
 GitHub release's title and notes (unless it exists), and uploads vex-win64.zip and SHA256SUMS.txt
 from -Dist. VEX-Setup.exe and vex-linux-x86_64.tar.gz are included when listed in SHA256SUMS.txt.
 Each artifact is checked against its own checksum before anything is uploaded.
 
-The token is read from the file named by -TokenFile or from $env:GTAHUB_TOKEN. It needs the scopes
+The token is read from the file named by -TokenFile or from $env:VEXHUB_TOKEN. It needs the scopes
 "repository: Read and write" (and "user: Read and write" only to create the repository the first time).
 It is sent as an HTTP header and never stored in the git remote.
 
@@ -16,7 +16,7 @@ It is sent as an HTTP header and never stored in the git remote.
 Verify local files and return the list of asset names without credentials or network access.
 
 .EXAMPLE
-pwsh scripts\publish-mirror.ps1 -Tag v0.4.10 -Dist dist -TokenFile F:\secrets\gtahub.txt
+pwsh scripts\publish-mirror.ps1 -Tag v0.4.10 -Dist dist -TokenFile F:\secrets\vexhub.txt
 #>
 [CmdletBinding()]
 param(
@@ -53,10 +53,10 @@ if ($CheckAssets) {
     return
 }
 
-$token = if ($TokenFile) { (Get-Content -LiteralPath $TokenFile -Raw).Trim() } else { $env:GTAHUB_TOKEN }
-if (-not $token) { throw 'No token: pass -TokenFile or set GTAHUB_TOKEN.' }
+$token = if ($TokenFile) { (Get-Content -LiteralPath $TokenFile -Raw).Trim() } else { $env:VEXHUB_TOKEN }
+if (-not $token) { throw 'No token: pass -TokenFile or set VEXHUB_TOKEN.' }
 $headers = @{ Authorization = "token $token" }
-$api = "https://git.gtahub.st/api/v1/repos/$Owner/$Repo"
+$api = "https://git.vexhub.dev/api/v1/repos/$Owner/$Repo"
 $root = Split-Path -Parent $PSScriptRoot
 
 # Validate the source release before making any change on the mirror.
@@ -70,7 +70,7 @@ if ($gh.tagName -cne $Tag) { throw "Expected GitHub release $Tag." }
 # Code and tags. The token goes in a header for this one command only.
 # git reports progress on stderr, which Windows PowerShell 5.1 would turn into an error.
 $ErrorActionPreference = 'Continue'
-& git -C $root -c "http.extraHeader=Authorization: token $token" push "https://git.gtahub.st/$Owner/$Repo.git" 'HEAD:refs/heads/main' --tags 2>&1 | ForEach-Object { "$_" }
+& git -C $root -c "http.extraHeader=Authorization: token $token" push "https://git.vexhub.dev/$Owner/$Repo.git" 'HEAD:refs/heads/main' --tags 2>&1 | ForEach-Object { "$_" }
 $pushed = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($pushed -ne 0) { throw "git push failed ($pushed)" }

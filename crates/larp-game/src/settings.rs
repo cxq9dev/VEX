@@ -201,7 +201,7 @@ impl Target {
             Target::Controller(ControllerOption::TouchSpeed) => Some("5"),
             Target::Controller(ControllerOption::SpeakerVolume | ControllerOption::TriggerStrength) => Some("10"),
             Target::Controller(ControllerOption::LightBarColor) => Some("controller's own"),
-            Target::Controller(ControllerOption::JasonLightBar | ControllerOption::LuciaLightBar) => Some("light bar color"),
+            Target::Controller(ControllerOption::JasonLightBar | ControllerOption::PlayerTwoLightBar) => Some("light bar color"),
             Target::Controller(ControllerOption::AimTrigger | ControllerOption::ShootTrigger | ControllerOption::BrakeTrigger | ControllerOption::GasTrigger) => Some("match trigger strength"),
             Target::Controller(ControllerOption::SwipeUp) => Some("d-pad up"),
             Target::Controller(ControllerOption::SwipeDown) => Some("d-pad down"),
@@ -352,10 +352,10 @@ pub enum ControllerOption {
     SwipeHoldDown,
     SwipeHoldLeft,
     SwipeHoldRight,
-    /// The light bar's colour while the player is Jason, or Lucia: as Light Bar
+    /// The light bar's colour while the player is Jason, or PlayerTwo: as Light Bar
     /// Color's, 1 to 7. That one unless chosen.
     JasonLightBar,
-    LuciaLightBar,
+    PlayerTwoLightBar,
     /// The wanted stars on a DualSense's player lights: off unless chosen.
     WantedStars,
     /// Each trigger's own strength (as [`Self::TriggerStrength`], 0 off): L2
@@ -1770,11 +1770,11 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
-        key: "controller_light_bar_lucia",
+        key: "controller_light_bar_playertwo",
         page: Page::Controller,
-        label: "Lucia's light bar color",
-        about: "Not on PS5. Instead of Light bar color while you play Lucia. Police lights still win. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::LuciaLightBar),
+        label: "PlayerTwo's light bar color",
+        about: "Not on PS5. Instead of Light bar color while you play PlayerTwo. Police lights still win. Also works with a PS4 controller.",
+        target: Target::Controller(ControllerOption::PlayerTwoLightBar),
         choices: LIGHT_BAR_COLORS,
         when: When::Now,
         env: None,
@@ -3221,7 +3221,7 @@ mod tests {
         // each of four seats, and the four back buttons of a DualSense Edge.
         assert_eq!(defs.len(), ControllerOption::COUNT);
         // Each character's colour is chosen from Light Bar Color's.
-        for key in ["controller_light_bar_jason", "controller_light_bar_lucia"] {
+        for key in ["controller_light_bar_jason", "controller_light_bar_playertwo"] {
             let def = defs.iter().find(|s| s.key == key).unwrap();
             assert_eq!(def.choices, LIGHT_BAR_COLORS, "{key}");
             assert_eq!(def.target.layer_default(), Some("light bar color"), "{key}");

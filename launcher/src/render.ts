@@ -304,7 +304,7 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   }
   // Each trigger's own strength and Always on stiffness.
   const ownTriggers = ['controller_trigger_aim', 'controller_trigger_shoot', 'controller_trigger_brake', 'controller_trigger_gas', 'controller_trigger_stiffness']
-  if (state.config.launch.dsInput === 'sdl' && ['dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'controller_trigger_strength', ...ownTriggers, 'controller_light_bar', 'controller_light_bar_color', 'controller_light_bar_jason', 'controller_light_bar_lucia', 'controller_wanted_stars'].includes(key)) {
+  if (state.config.launch.dsInput === 'sdl' && ['dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'controller_trigger_strength', ...ownTriggers, 'controller_light_bar', 'controller_light_bar_color', 'controller_light_bar_jason', 'controller_light_bar_playertwo', 'controller_wanted_stars'].includes(key)) {
     return { disabled: true, offHint: t('SDL mode disables adaptive triggers and light bar. USB haptics still work.') }
   }
   // The runtime paces with VSync whenever LARP_VSYNC is set, so the tearing

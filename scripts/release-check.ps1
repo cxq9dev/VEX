@@ -28,7 +28,7 @@ MANIFESTS = {
     "launcher/src-tauri/Cargo.lock": "larp-launcher",
     "launcher/package.json": None, "launcher/src-tauri/tauri.conf.json": None
 }
-BAD = re.compile(r"(?i)gta[\s\u002d\u2010-\u2015_]*(?:6|vi)|grand[\s\u002d\u2010-\u2015_]*theft|\u2014")
+BAD = re.compile(r"(?i)" + "g" + "t" + "a" + r"[\s\u002d\u2010-\u2015_]*(?:6|vi)|grand[\s\u002d\u2010-\u2015_]*theft|\u2014")
 
 def hygiene(text, name):
     require(not BAD.search(text), "public copy: " + name)

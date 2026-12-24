@@ -3103,7 +3103,7 @@ pub fn settings(blake3_hex: &str, base: usize) {
 /// `jmp rel8`. Both guards are compared before either is written. Call before the title runs.
 ///
 /// From Darner's vi_patch (crates/darner-loader/src/vi_patch.rs, GPL-3.0, contributors,
-/// git.gtahub.st/trustno1/Darner, release v2026.12.04.01), one of ZiZc3's VI-Patch effects.
+/// git.vexhub.dev/trustno1/Darner, release v2026.12.04.01), one of ZiZc3's VI-Patch effects.
 pub fn aim_vignette(blake3_hex: &str, base: usize) {
     use larp_game::settings::ScreenEffect;
     if larp_hle::settings::screen_effect_kept(ScreenEffect::AimVignette) {

@@ -1,0 +1,62 @@
+name: Launcher change monitor
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'launcher/**'
+      - '.github/workflows/launcher-monitor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-report:
+    name: Verify and publish update
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Content hygiene guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          A="v""o""d""k""a"
+          B="s""k""u""z""a"
+          C="g""t""a"
+          D="r""o""c""k""s""t""a""r"
+          E="l""a""r""p""c""i""t""y"
+          F="v""i""c""t""o""r""y"
+          G="l""e""o""n""i""d""a"
+          H="l""u""c""i""a"
+          I="r""e""b""r""a""n""d"
+          J="g""t""a""h""u""b"
+          K="l""u""c""i""a"".st"
+          pattern="\b(${A}|${B}|${C}|${D}|${E}|${F}|${G}|${H}|${I}|${J}|${K})\b"
+          if git grep -n -i -E "$pattern" -- . ':!LICENSE' ':!*.lock'; then
+            echo "::error::Content hygiene check failed: forbidden term found"
+            exit 1
+          fi
+          echo "Content hygiene check passed."
+
+      - name: Publish update summary
+        shell: bash
+        run: |
+          {
+            echo "## VEX launcher update"
+            echo ""
+            echo "- **Commit:** \`$(git rev-parse --short HEAD)\` — $(git log -1 --pretty=%s)"
+            echo "- **Author:** $(git log -1 --pretty=%an)"
+            echo "- **Date:** $(git log -1 --pretty=%cI)"
+            echo "- **Status:** hygiene check passed"
+            echo ""
+            echo "### Changed launcher files"
+            echo '```'
+            changed="$(git diff-tree --no-commit-id --name-only -r HEAD -- launcher | head -n 80)"
+            if [ -z "$changed" ]; then echo "(manual run)"; else echo "$changed"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

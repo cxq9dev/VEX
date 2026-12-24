@@ -1,6 +1,6 @@
-//! Xbox Series shaders to host shaders.
+//! Console shaders to host shaders.
 //!
-//! An Xbox Series shader is a standard DXBC container ([`dxbc`]). Its `DXIL`
+//! An Console shader is a standard DXBC container ([`dxbc`]). Its `DXIL`
 //! part ([`dxil`]) may carry Xbox additions around the LLVM bitcode: an
 //! `XDAT` table before it indexing blobs after it, among them `xbop`
 //! (compiler options) and the zlib-compressed GFX10 code. The bitcode may use

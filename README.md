@@ -1,15 +1,15 @@
 # VEX
 
-VEX is a high-performance standalone Windows x64 compatibility layer and desktop launcher for Xbox Series titles. It runs the title from a copy you supply, focuses on rendered frame rates, VRAM stability, and effortless PC setup, and uses a self-configurable release channel.
+VEX is a high-performance standalone Windows x64 compatibility layer and desktop launcher for Console titles. It runs the title from a copy you supply, focuses on rendered frame rates, VRAM stability, and effortless PC setup, and uses a self-configurable release channel.
 
 > [!CAUTION]
 > **Verify every download.** Always compare your archive against `SHA256SUMS.txt` from the same release before running it. The launcher also verifies SHA-256 and the paired `VEX-BUILD-ID:` stamp before applying any self-update.
 
-**This repository and its release ZIP contain no original game files, game code, game assets, saves, caches, or proprietary SDK binaries.** Supply your own copy of the Xbox Series title. The project is independent of the game's developer and publisher. See `shaders/replace/README.md` in the source tree for replacement HLSL shaders.
+**This repository and its release ZIP contain no original game files, game code, game assets, saves, caches, or proprietary SDK binaries.** Supply your own copy of the Console title. The project is independent of the game's developer and publisher. See `shaders/replace/README.md` in the source tree for replacement HLSL shaders.
 
 ## Release channel
 
-The launcher resolves its updates from the Gitea-compatible release repository configured at build time (`VEX_RELEASE_HOST`, `VEX_RELEASE_REPO`, `VEX_RELEASE_ASSET` — see `launcher/src-tauri/build.rs`). By default it points at `cxq9dev/VEX` on GTA Hub and picks the newest stable release that actually ships both the archive and `SHA256SUMS.txt`. Set the three variables before building to point VEX at your own release repository.
+The launcher resolves its updates from the Gitea-compatible release repository configured at build time (`VEX_RELEASE_HOST`, `VEX_RELEASE_REPO`, `VEX_RELEASE_ASSET` — see `launcher/src-tauri/build.rs`). By default it points at `cxq9dev/VEX` on VEX Hub and picks the newest stable release that actually ships both the archive and `SHA256SUMS.txt`. Set the three variables before building to point VEX at your own release repository.
 
 ## Requirements
 
@@ -107,7 +107,7 @@ $env:LARP_MFG_UNLOCKER = Join-Path $PWD.Path 'mfg\MFGUnlocker.dll'
 $env:LARP_FSR_PATH = Join-Path $PWD.Path 'fsr'
 $env:LARP_RESOLUTION = '1920x1080'
 $env:LARP_FRAME_RATE = '60'
-.\vex.exe run 'F:\Games\Xbox Series Title\game_scarlett_master.exe' --execute --console series-s
+.\vex.exe run 'F:\Games\Console Title\game_scarlett_master.exe' --execute --console series-s
 ```
 
 Run `.\vex.exe config` to see the active data and cache paths. On Windows they default to `%LOCALAPPDATA%\larp\data` and `%LOCALAPPDATA%\larp\cache`. If a `data` or `cache` folder already exists beside `vex.exe`, as in a portable installation, that folder is used instead, and the launcher picks it up on first run too. Set `LARP_DATA_DIR` and `LARP_CACHE_DIR` to use other locations outside the source checkout.
@@ -242,7 +242,7 @@ The five effects below **Motion blur** are experimental and default to **On**.
 
 ## Performance
 
-Measured on an **RTX 3070 8 GB** + **Ryzen 5 7600 (6C/12T)**, Xbox Series S preset, **1920×1080**, **DLSS Quality (Preset K)**, **Hardware Ray Tracing ON**, **Native / Frame Generation OFF**, 8 subrender workers, warm caches:
+Measured on an **RTX 3070 8 GB** + **Ryzen 5 7600 (6C/12T)**, Console S preset, **1920×1080**, **DLSS Quality (Preset K)**, **Hardware Ray Tracing ON**, **Native / Frame Generation OFF**, 8 subrender workers, warm caches:
 
 ### VEX v0.4.0 vs reference build `v1.2.6-rc.2` (Back-to-Back Warm Runs, `-NoCardTimes`)
 
@@ -288,7 +288,7 @@ In addition to Sprints 1–8 (which cut D3D12 command-list submissions from **15
 To pre-translate shaders into the active `LARP_CACHE_DIR\shaders` cache before launching (also integrated into the GUI launcher):
 
 ```powershell
-.\vex.exe prepare-shaders 'F:\Games\Xbox Series Title' --pipelines
+.\vex.exe prepare-shaders 'F:\Games\Console Title' --pipelines
 ```
 
 Choose **Settings → Advanced → Shader preparation**. **Full** is the launcher default. **Balanced** prepares compute shaders and graphics shaders used in previous draws. **Fast** translates shaders without preparing pipelines. On the command line, use `--prepare-mode full`, `--prepare-mode balanced` or `--prepare-mode fast`. The CLI defaults to Fast. The existing `--pipelines` flag selects Full and cannot be combined with `--prepare-mode`.

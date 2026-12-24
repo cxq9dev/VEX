@@ -9,7 +9,7 @@
 //! - Vehicle camera auto-center (`VehicleAutoCenter = auto | off | on`,
 //!   `F8` cycles live): hooks `0x1407c5ee1 -> 0x140b69900`; `auto` holds the
 //!   camera free for 1.5 s after mouse motion before letting the title center
-//!   behind the vehicle (GTA V PC feel).
+//!   behind the vehicle (original PC feel).
 //! - Cinematic Camera detection (`camCinematicDirector` / dominant rendered
 //!   director): lets `gameinput::mnk` yield `Space` back to `X` (Auto Drive)
 //!   and keep `LMB`/`RMB` on `RT`/`LT` for `SPEED 1 / 2 / 3` prompts.
@@ -86,7 +86,7 @@ const VEH_TAG_DRONE: u32 = 0xbee6_6aeb;
 pub enum AutoCenterMode {
     /// Never auto-center the vehicle camera.
     Off = 0,
-    /// Hold the vehicle camera free for 1.5 s after mouse motion (GTA V PC feel).
+    /// Hold the vehicle camera free for 1.5 s after mouse motion (original PC feel).
     #[default]
     Auto = 1,
     /// Stock console auto-center behavior.
@@ -389,7 +389,7 @@ pub(crate) fn in_world() -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Character {
     Jason,
-    Lucia,
+    PlayerTwo,
 }
 
 /// Model info of the player's ped (`[ped + 0x20]`): joaat of the model's name,
@@ -398,7 +398,7 @@ const PED_MODEL_NAME_OFF: u64 = 0x174;
 const PED_PERSON_OFF: u64 = 0x110;
 const CHARACTERS: [(Character, u32, u32); 2] = [
     (Character::Jason, 0x072b_3ff4, 0x257e_5bac), // "player_jason", "jason"
-    (Character::Lucia, 0xd058_819f, 0x2fe5_af54), // "player_lucia", "lucia"
+    (Character::PlayerTwo, 0xd058_819f, 0x2fe5_af54), // "player_playertwo", "playertwo"
 ];
 
 /// The player's character; `None` with no player, another model, or anything
@@ -1222,7 +1222,7 @@ mod tests {
         assert_eq!(read(&mut model, (0x072b_3ff4, 0x257e_5bac)), None, "no player");
         write_u64(&mut arena, LOCAL_PLAYER, player.as_ptr() as u64);
         assert_eq!(read(&mut model, (0x072b_3ff4, 0x257e_5bac)), Some(Character::Jason));
-        assert_eq!(read(&mut model, (0xd058_819f, 0x2fe5_af54)), Some(Character::Lucia));
+        assert_eq!(read(&mut model, (0xd058_819f, 0x2fe5_af54)), Some(Character::PlayerTwo));
         // Half of one and half of the other, or anyone else: nobody.
         assert_eq!(read(&mut model, (0x072b_3ff4, 0x2fe5_af54)), None);
         assert_eq!(read(&mut model, (0, 0)), None);

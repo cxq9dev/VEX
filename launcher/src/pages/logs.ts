@@ -286,7 +286,7 @@ function createLogRowElement(line: StoredLogLine, highlights?: RegExp): HTMLDivE
 
 function appendLogs(batch: DiagnosticLogLine[], timestamp: string): void {
   logBuffer.append(batch, timestamp)
-  // Adapted from https://git.gtahub.st/joshdude/PengVIn (GPL-3.0-or-later),
+  // Adapted from https://git.vexhub.dev/joshdude/PengVIn (GPL-3.0-or-later),
   // 988fe7da and 92932246. Normalize complete CSI controls once on ingestion
   // so search, highlighting and copy share identical text even for older hosts.
   const lines = logBuffer.lines

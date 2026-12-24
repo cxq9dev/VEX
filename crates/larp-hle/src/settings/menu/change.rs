@@ -25,7 +25,7 @@ pub(super) fn chosen(s: &State, opt: &Opt) -> Pick {
 /// Whether the default is a step of its own.
 fn default_apart(def: &Setting) -> bool {
     use larp_game::settings::ControllerOption as C;
-    matches!(def.target, Target::Controller(C::LightBarColor | C::JasonLightBar | C::LuciaLightBar))
+    matches!(def.target, Target::Controller(C::LightBarColor | C::JasonLightBar | C::PlayerTwoLightBar))
 }
 
 pub(super) fn default_value(s: &State, opt: &Opt) -> Option<f64> {

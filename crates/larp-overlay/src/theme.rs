@@ -179,7 +179,7 @@ impl Theme {
         danger: Rgb::hex(0xff667a),
     };
 
-    const LEONIDA: Self = Self {
+    const SUNSET: Self = Self {
         bg: Rgb::hex(0x120a0d),
         panel: Rgb::hex(0x1c1015),
         surface: Rgb::hex(0x28171e),
@@ -286,7 +286,7 @@ impl Theme {
                     "paper" => Self::PAPER,
                     "vice" => Self::VICE,
                     "ocean" => Self::OCEAN,
-                    "leonida" => Self::LEONIDA,
+                    "sunset" => Self::SUNSET,
                     "zinc" => Self::ZINC,
                     "chalk" => Self::CHALK,
                     "ink" => Self::INK,
@@ -323,7 +323,7 @@ mod tests {
     use super::*;
 
     const PRESETS: [&str; 9] = [
-        "ember", "obsidian", "paper", "vice", "ocean", "leonida", "zinc", "chalk", "ink",
+        "ember", "obsidian", "paper", "vice", "ocean", "sunset", "zinc", "chalk", "ink",
     ];
 
     #[test]
@@ -388,7 +388,7 @@ mod tests {
             ("ember", 0xf97316),
             ("vice", 0xff4d8d),
             ("ocean", 0x18e0d0),
-            ("leonida", 0xff9442),
+            ("sunset", 0xff9442),
             ("preset = INK ; Accent = #12aBcD ; fg=#abc123", 0x12abcd),
             ("accent=123456", 0x123456),
             ("vice;accent=#00aacc;ember", 0xf97316),

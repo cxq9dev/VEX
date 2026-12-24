@@ -77,7 +77,7 @@ const PLAYSTATION: &[Group] = &[
         Item::Option("controller_mute_button"), Item::Option("controller_speaker_phone"),
         Item::Option("controller_cop_scanner"), Item::Option("controller_light_bar"),
         Item::Option("controller_light_bar_color"), Item::Option("controller_light_bar_jason"),
-        Item::Option("controller_light_bar_lucia"), Item::Option("controller_wanted_stars"),
+        Item::Option("controller_light_bar_playertwo"), Item::Option("controller_wanted_stars"),
     ]),
     group("Touchpad", &[
         Item::Option("controller_touchpad"), Item::Option("controller_touchpad_sensitivity"),

@@ -335,8 +335,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Live read-only request to GTA Hub"]
-    fn gtahub_history_and_exact_tags_are_usable() {
+    #[ignore = "Live read-only request to VEX Hub"]
+    fn vexhub_history_and_exact_tags_are_usable() {
         let history = previous_releases().unwrap();
         let first = history.first().expect("no eligible versions");
         let tag = format!("v{}", first.latest_version);

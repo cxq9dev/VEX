@@ -151,9 +151,9 @@ export const PALETTE_PRESETS: PalettePreset[] = [
     },
   },
   {
-    id: 'leonida',
-    backendPreset: 'leonida',
-    name: 'Leonida',
+    id: 'sunset',
+    backendPreset: 'sunset',
+    name: 'Sunset',
     tagline: 'Tropical dusk & amber gold',
     scheme: 'dark',
     tokens: {

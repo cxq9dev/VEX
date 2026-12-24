@@ -45,7 +45,7 @@ fn pack(seat: Seat, ms: u64) -> u64 {
     let character = match seat.character {
         None => 0,
         Some(Character::Jason) => 1,
-        Some(Character::Lucia) => 2,
+        Some(Character::PlayerTwo) => 2,
     };
     let stars = seat.stars.map_or(0, |stars| u64::from(stars.min(14)) + 1);
     (ms << TIME) | u64::from(seat.gameplay) | (place << 1) | (character << 3) | (stars << 5)
@@ -64,7 +64,7 @@ fn unpack(packed: u64, ms: u64) -> Seat {
         },
         character: match (packed >> 3) & 3 {
             1 => Some(Character::Jason),
-            2 => Some(Character::Lucia),
+            2 => Some(Character::PlayerTwo),
             _ => None,
         },
         stars: ((packed >> 5) & 0xf).checked_sub(1).map(|stars| stars as u8),
@@ -99,7 +99,7 @@ pub(super) fn sample(gameplay: impl FnOnce() -> bool) {
         } else {
             TriggerPlace::Unsure
         },
-        character: if any(&[JasonLightBar, LuciaLightBar]) { crate::mouselook::character() } else { None },
+        character: if any(&[JasonLightBar, PlayerTwoLightBar]) { crate::mouselook::character() } else { None },
         stars: if options::chosen(WantedStars) == Some(1.0) { crate::mouselook::wanted_stars() } else { None },
     };
     PUBLISHED.store(pack(seat, ms()), Ordering::Release);
@@ -113,7 +113,7 @@ mod tests {
     fn every_reading_comes_back_and_an_old_one_says_nothing() {
         for gameplay in [false, true] {
             for place in [TriggerPlace::Unsure, TriggerPlace::OnFoot, TriggerPlace::Driving] {
-                for character in [None, Some(Character::Jason), Some(Character::Lucia)] {
+                for character in [None, Some(Character::Jason), Some(Character::PlayerTwo)] {
                     for stars in [None, Some(0), Some(3), Some(6)] {
                         let seat = Seat { gameplay, place, character, stars };
                         let packed = pack(seat, 1000);

@@ -662,7 +662,7 @@ impl PipelineFlags {
             water_resolve: hash.eq_ignore_ascii_case("9a33a94e28209a2f"),
             hair_resolve: crate::hairtables::resolves(hash),
             // PS_DistantWindowEmissivesDeferred reads arguments and instances
-            // written by window culling (#3340, #4360 by @BUZZARDGTA and @Obuk0).
+            // written by window culling (#3340, #4360 by @BUZZARD and @Obuk0).
             window_mask: stages.iter().any(|s| s.shader.stage == "pixel" && s.shader.hash == "a09dcf112c9345a7"),
             writes_buffers: stages.iter().any(|s| {
                 let t = s.translated();

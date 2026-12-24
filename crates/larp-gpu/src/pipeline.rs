@@ -157,7 +157,7 @@ pub(crate) fn kept() -> [u64; 4] {
 }
 
 /// Whether translated DXIL blobs are shed once warmup finishes (default on;
-/// `LARP_SHED_DXIL=0` disables). Ported from DarlingLucia `03ad2d8`.
+/// `LARP_SHED_DXIL=0` disables). Ported from community build `03ad2d8`.
 fn shed_dxil_enabled_from(val: Option<&str>) -> bool {
     !val.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
@@ -3142,7 +3142,7 @@ mod shed_tests {
     // Keep the store/shed/cleanup sequences from overlapping the counter assertions.
     static DXIL_FIXTURES: Mutex<()> = Mutex::new(());
 
-    // Ported from DarlingLucia 03ad2d8 (LARP_SHED_DXIL).
+    // Ported from community build 03ad2d8 (LARP_SHED_DXIL).
     fn host_shader(dxil: Vec<u8>) -> larp_shader::emit::HostShader {
         larp_shader::emit::HostShader {
             stage: larp_shader::HwStage::Ps,

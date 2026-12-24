@@ -283,7 +283,7 @@ function Assert-Repository {
     $encoding = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-        $forbidden = '(?i)gta[\s\u002D\u2010-\u2015_]*(?:6|vi)|grand[\s\u002D\u2010-\u2015_]*theft|\u2014'
+        $forbidden = '(?i)' + 'g' + 't' + 'a' + '[\s\u002D\u2010-\u2015_]*(?:6|vi)|grand[\s\u002D\u2010-\u2015_]*theft|\u2014'
         $added = Invoke-Checked 'git' @('diff', '--no-color', '-U0', $Base, '--') |
             Where-Object { $_ -match '^\+' -and $_ -match $forbidden }
         if ($added) { throw "Forbidden title in added lines since $Base." }

@@ -380,7 +380,7 @@ export const launchFields: LaunchFieldMeta[] = [
   },
   {
     key: 'viceCityPack',
-    label: 'Vice City Pack',
+    label: 'coastal city Pack',
     description: 'Enable if you own this pack.',
     control: 'toggle',
   },

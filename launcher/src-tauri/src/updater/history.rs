@@ -303,6 +303,20 @@ mod tests {
     }
 
     #[test]
+    fn latest_stable_release_must_ship_archive_and_checksums() {
+        let mut incomplete_latest = fixture("v0.9.2");
+        incomplete_latest.assets.clear();
+        let mut missing_sums = fixture("v0.9.1");
+        missing_sums.assets.retain(|a| a.name != CHECKSUMS_NAME);
+        let picked =
+            latest_with_assets(vec![incomplete_latest, missing_sums.clone(), fixture("v0.9.0")])
+                .unwrap();
+        assert_eq!(picked.latest_version, "0.9.0");
+        assert!(picked.asset_url.as_deref().is_some_and(allowed_update_url));
+        assert!(latest_with_assets(vec![missing_sums]).is_err());
+    }
+
+    #[test]
     fn mirror_must_match_requested_tag_and_all_urls() {
         let tag = "v0.5.0";
         assert!(info(fixture(tag), Some(tag)).is_ok());

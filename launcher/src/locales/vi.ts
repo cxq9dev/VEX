@@ -956,7 +956,7 @@ export default {
   "DLSS upscaling for GeForce RTX.": "DLSS upscaling cho GeForce RTX.",
   "Damage models": "Mô hình hư hại",
   "Dark screen edges": "Viền màn hình tối",
-  "Dark volcanic charcoal & orange": "Than núi lửa tối & cam",
+  "Deep violet & magenta": "Tím đậm và hồng sen",
   "Darkens corners when aiming or driving fast.": "Làm tối các góc khi ngắm hoặc lái xe nhanh.",
   "Darkens the corners of the screen.": "Làm tối các góc màn hình.",
   "Data": "Dữ liệu",

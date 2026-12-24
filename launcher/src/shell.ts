@@ -1018,7 +1018,6 @@ function mountShell(): void {
   listenForClose()
   window.addEventListener('resize', fitShell)
   void document.fonts.ready.then(fitShell)
-  const websiteTitle = tx('Open the official VEX website (vex.build)')
   const brandMark = `<svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" data-tauri-drag-region viewBox="0 0 512 512" width="30" height="30" aria-hidden="true"><defs><linearGradient id="vexShellbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#241055"/><stop offset="1" stop-color="#060814"/></linearGradient><linearGradient id="vexShellv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="0.5" stop-color="#c026d3"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="0" y="0" width="512" height="512" rx="112" fill="url(#vexShellbg)"/><path fill="url(#vexShellv)" d="M92 120 184 120 256 312 256 410 172 410Z"/><path fill="url(#vexShellv)" d="M328 120 420 120 340 410 256 410 256 312Z"/><rect x="0" y="270" width="512" height="20" fill="#0a0c1c"/><rect x="10" y="10" width="492" height="492" rx="102" fill="none" stroke="#7c3aed" stroke-width="7"/></svg>`
 
 
@@ -1043,20 +1042,6 @@ function mountShell(): void {
           </button>`).join('')}
         </nav>
         <div class="grow" data-tauri-drag-region></div>
-        <div class="rail-links">
-          <button type="button" class="rail-link website" data-action="open-link" data-link="website" aria-label="${websiteTitle}" title="${websiteTitle}">
-            <span class="rail-link-icon">${icons.website}</span>
-            <span class="rail-link-text"><strong dir="ltr">vex.build</strong><small>${tx('Official website')}</small></span>
-          </button>
-          <button type="button" class="rail-link fluxer" data-action="open-link" data-link="fluxer" aria-label="${tx('Join Fluxer')}" title="${tx('Join the VEX server on Fluxer')}">
-            <span class="rail-link-icon">${icons.fluxer}</span>
-            <span class="rail-link-text"><strong>${tx('Join Fluxer')}</strong><small>${tx('VEX community')}</small></span>
-          </button>
-          <button type="button" class="rail-link kofi" data-action="open-link" data-link="kofi" aria-label="${tx('Support VEX')}" title="${tx('Support VEX on Ko-fi')}">
-            <span class="rail-link-icon">${icons.kofi}</span>
-            <span class="rail-link-text"><strong>${tx('Support VEX')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>
-          </button>
-        </div>
       </header>
       <div id="section-tabs" class="tabs" hidden></div>
       <main class="canvas" id="canvas">

@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn history_excludes_incomplete_drafts_and_duplicates_and_sorts_numerically() {
         let mut input: Vec<_> = [
-            "v0.4.15", "v0.5.0", "v0.4.15", "v0.4.10", "v0.5.1", "v0.5.2", "v0.5.3", "v0.5.4",
+            "v0.4.15", "v0.5.0", "v0.4.15", "v0.0.10", "v0.5.1", "v0.5.2", "v0.5.3", "v0.5.4",
         ]
         .map(|tag| fixture(tag))
         .into();

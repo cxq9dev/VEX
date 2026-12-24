@@ -1556,6 +1556,8 @@
 
 /* ---------------------------------------------------------------- footer */
 .actionbar {
+  height: 70px;
+  min-height: 70px;
   padding-inline: var(--gutter);
   gap: 20px;
   border-top: 1px solid var(--border);

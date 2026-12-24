@@ -224,6 +224,10 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
     None
 }
 
+fn is_github() -> bool {
+    RELEASE_HOST == "github.com"
+}
+
 fn allowed_update_url(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| is_release_host(&url))
 }
@@ -233,7 +237,28 @@ fn is_release_host(url: &Url) -> bool {
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
-        && url.host_str() == Some(RELEASE_HOST)
+        && (url.host_str() == Some(RELEASE_HOST)
+            || (is_github() && url.host_str() == Some("api.github.com")))
+}
+
+/// GitHub redirects release asset downloads to its signed asset CDN.
+fn is_githubusercontent_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some("release-assets.githubusercontent.com") | Some("objects.githubusercontent.com")
+        )
+}
+
+pub(super) fn releases_query(limit: u32) -> String {
+    if is_github() {
+        format!("?per_page={limit}")
+    } else {
+        format!("?limit={limit}")
+    }
 }
 
 // Forgejo redirects each asset to a numbered attachment on cdn.vexhub.dev (#2490).

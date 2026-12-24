@@ -69,20 +69,25 @@ fn limit_imports_to_system32() {
 }
 
 /// VEX owns its release channel. Build-time variables let a packager point the
-/// launcher at any Gitea-compatible release repo without editing Rust sources:
-///   VEX_RELEASE_HOST   (default: git.vexhub.dev)
+/// launcher at a GitHub or Gitea/Forgejo release repo without editing Rust:
+///   VEX_RELEASE_HOST   (default: github.com)
 ///   VEX_RELEASE_REPO   (default: cxq9dev/VEX)
 ///   VEX_RELEASE_ASSET  (default: vex-win64.zip)
 fn emit_release_config() {
     for key in ["VEX_RELEASE_HOST", "VEX_RELEASE_REPO", "VEX_RELEASE_ASSET"] {
         println!("cargo:rerun-if-env-changed={key}");
     }
-    let host = env::var("VEX_RELEASE_HOST").unwrap_or_else(|_| "git.vexhub.dev".into());
+    let host = env::var("VEX_RELEASE_HOST").unwrap_or_else(|_| "github.com".into());
     let repo = env::var("VEX_RELEASE_REPO").unwrap_or_else(|_| "cxq9dev/VEX".into());
     let asset = env::var("VEX_RELEASE_ASSET").unwrap_or_else(|_| "vex-win64.zip".into());
+    let api = if host == "github.com" {
+        format!("https://api.github.com/repos/{repo}/releases")
+    } else {
+        format!("https://{host}/api/v1/repos/{repo}/releases")
+    };
     println!("cargo:rustc-env=VEX_RELEASE_HOST={host}");
     println!("cargo:rustc-env=VEX_RELEASE_REPO={repo}");
-    println!("cargo:rustc-env=VEX_RELEASE_API=https://{host}/api/v1/repos/{repo}/releases");
+    println!("cargo:rustc-env=VEX_RELEASE_API={api}");
     println!("cargo:rustc-env=VEX_RELEASE_PAGE=https://{host}/{repo}/releases");
     println!("cargo:rustc-env=VEX_RELEASE_ASSET={asset}");
 }

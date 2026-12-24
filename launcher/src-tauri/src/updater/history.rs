@@ -120,30 +120,31 @@ fn has_release_assets(release: &ReleaseMetadata) -> bool {
             .any(|a| a.name.eq_ignore_ascii_case(CHECKSUMS_NAME))
 }
 
+/// Newest stable release that actually ships a verifiable archive.
+/// Gitea's `/latest` can point to a tag whose assets have not been uploaded
+/// yet (this is exactly what broke v0.9.2 updates).
+fn latest_with_assets(releases: Vec<ReleaseMetadata>) -> Result<UpdateInfo> {
+    for candidate in releases {
+        if candidate.draft || candidate.prerelease || stable(&candidate.tag_name).is_none() {
+            continue;
+        }
+        if !has_release_assets(&candidate) {
+            continue;
+        }
+        if let Ok(update) = info(candidate, None) {
+            return Ok(update);
+        }
+    }
+    bail!("No stable {RELEASE_HOST} release with {ASSET_NAME} and {CHECKSUMS_NAME} is available")
+}
+
 pub(super) fn release(tag: Option<&str>) -> Result<UpdateInfo> {
     match tag {
         Some(tag) => {
             ensure!(stable(tag).is_some(), "Invalid release tag");
             info(fetch(&format!("/tags/{tag}"))?, Some(tag))
         }
-        None => {
-            // Gitea's `/latest` can point to a tag whose assets have not been
-            // uploaded yet (this is exactly what broke v0.9.2 updates). Pick
-            // the newest stable release that actually ships a verified archive.
-            let releases: Vec<ReleaseMetadata> = fetch("?limit=50")?;
-            for candidate in releases {
-                if candidate.draft || candidate.prerelease || stable(&candidate.tag_name).is_none() {
-                    continue;
-                }
-                if !has_release_assets(&candidate) {
-                    continue;
-                }
-                if let Ok(update) = info(candidate, None) {
-                    return Ok(update);
-                }
-            }
-            bail!("No stable {RELEASE_HOST} release with {ASSET_NAME} and {CHECKSUMS_NAME} is available")
-        }
+        None => latest_with_assets(fetch("?limit=50")?),
     }
 }
 

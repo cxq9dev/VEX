@@ -51,8 +51,10 @@ export function showPreset(id?: string): void {
     <dl class="costs">${facts.map(([key, text]) => `<div><dt>${tx(settingCopy[key].label)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`
 }
 
-// The logo, coarser or finer like the picture each preset gives.
-const letter = 'M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z'
+// The VEX V mark, coarser or finer like the picture each preset gives.
+const letter = 'M92 120H184L256 312V410H172Z M328 120H420L340 410H256V312Z'
+const ART_OFFSET_X = -90
+const ART_OFFSET_Y = -105
 
 function drawArt(): void {
   const path = new Path2D(letter)
@@ -69,18 +71,24 @@ function drawArt(): void {
     const color = getComputedStyle(look).color
     const alpha = look.getAttribute('aria-checked') === 'true' ? 0.24 : 0.15
     draw.scale(grid / 330, grid / 330)
-    draw.translate(-604, -575)
+    draw.translate(ART_OFFSET_X, ART_OFFSET_Y)
     draw.fillStyle = draw.strokeStyle = color
     draw.fill(path)
+    // Glitch slit of the VEX mark
+    draw.save()
+    draw.clip(path)
+    draw.globalCompositeOperation = 'destination-out'
+    draw.fillRect(0, 270 + ART_OFFSET_Y, 420, 20)
+    draw.restore()
     if (id === 'quality') {
       draw.save()
       draw.clip(path)
       draw.globalCompositeOperation = 'destination-out'
       draw.lineWidth = 5
       draw.beginPath()
-      for (let x = -40; x < 60; x++) {
-        draw.moveTo(560 + x * 15, 900)
-        draw.lineTo(640 + x * 15, 560)
+      for (let x = -20; x < 60; x++) {
+        draw.moveTo(x * 10, 340)
+        draw.lineTo(x * 10 + 140, -10)
       }
       draw.stroke()
       draw.restore()

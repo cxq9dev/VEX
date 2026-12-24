@@ -24,7 +24,7 @@ Unicode True
 
 !define APP_NAME "VEX"
 !define PUBLISHER "VEX"
-!define WEBSITE "https://vex.build/"
+!define WEBSITE "https://github.com/cxq9dev/VEX"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 !define APP_KEY "Software\${APP_NAME}"
 

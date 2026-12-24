@@ -9,7 +9,7 @@ VEX is a high-performance standalone Windows x64 compatibility layer and desktop
 
 ## Release channel
 
-The launcher resolves its updates from the Gitea-compatible release repository configured at build time (`VEX_RELEASE_HOST`, `VEX_RELEASE_REPO`, `VEX_RELEASE_ASSET` — see `launcher/src-tauri/build.rs`). By default it points at `cxq9dev/VEX` on VEX Hub and picks the newest stable release that actually ships both the archive and `SHA256SUMS.txt`. Set the three variables before building to point VEX at your own release repository.
+The launcher resolves its updates from the release repository configured at build time (`VEX_RELEASE_HOST`, `VEX_RELEASE_REPO`, `VEX_RELEASE_ASSET` - see `launcher/src-tauri/build.rs`). By default it uses GitHub releases of `cxq9dev/VEX` (a Gitea/Forgejo host is also supported) and picks the newest stable release that actually ships both the archive and `SHA256SUMS.txt`. Every update is verified against the release checksums and the paired `VEX-BUILD-ID:` stamp before being installed. Set the three variables before building to point VEX at your own release repository.
 
 ## Requirements
 

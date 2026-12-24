@@ -308,12 +308,13 @@ mod tests {
         incomplete_latest.assets.clear();
         let mut missing_sums = fixture("v0.9.1");
         missing_sums.assets.retain(|a| a.name != CHECKSUMS_NAME);
-        let picked =
-            latest_with_assets(vec![incomplete_latest, missing_sums.clone(), fixture("v0.9.0")])
-                .unwrap();
+        let picked = latest_with_assets(vec![incomplete_latest, missing_sums, fixture("v0.9.0")])
+            .unwrap();
         assert_eq!(picked.latest_version, "0.9.0");
         assert!(picked.asset_url.as_deref().is_some_and(allowed_update_url));
-        assert!(latest_with_assets(vec![missing_sums]).is_err());
+        let mut only_incomplete = fixture("v0.9.3");
+        only_incomplete.assets.clear();
+        assert!(latest_with_assets(vec![only_incomplete]).is_err());
     }
 
     #[test]

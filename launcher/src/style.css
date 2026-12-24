@@ -935,7 +935,7 @@ html[dir="rtl"] .console-empty {
   width: 0%;
   background: var(--accent);
   border-radius: var(--radius-pill);
-  transition: width 180ms var(--ease);
+  transition: width var(--dur) var(--ease);
 }
 
 .progress-track.indeterminate .progress-fill {

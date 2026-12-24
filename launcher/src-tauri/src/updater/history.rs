@@ -333,6 +333,9 @@ mod tests {
         let mut only_incomplete = fixture("v0.9.3");
         only_incomplete.assets.clear();
         assert!(latest_with_assets(vec![only_incomplete]).is_err());
+        let empty = latest_with_assets(vec![]).unwrap();
+        assert!(!empty.update_available);
+        assert!(empty.asset_url.is_none());
     }
 
     #[test]

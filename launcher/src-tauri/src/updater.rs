@@ -894,17 +894,41 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_vexhub_can_supply_release_metadata_and_assets() {
+    fn only_the_configured_release_host_can_supply_release_metadata_and_assets() {
         assert!(allowed_update_url(RELEASE_API));
+        assert!(allowed_update_url(&format!("{RELEASE_PAGE}/download/v0.1.0/{ASSET_NAME}")));
         for origin in [
             "https://git.vex.build", "https://download.vex.build",
-            "https://github.com", "https://api.github.com", "https://objects.githubusercontent.com",
+            "https://github.com.evil.example", "https://api.github.com.evil.example",
+            "https://release-assets.githubusercontent.com.evil.example",
             "https://git.vexhub.dev:8443", "https://user@git.vexhub.dev", "http://git.vexhub.dev",
         ] {
             assert!(!allowed_update_url(origin));
             assert!(!allowed_redirect(&[url(RELEASE_API)], &url(origin)));
         }
         assert!(!allowed_redirect(&[url(RELEASE_API)], &url(RELEASE_PAGE)));
+    }
+
+    #[test]
+    fn github_asset_redirect_is_limited_to_the_configured_release() {
+        if !is_github() {
+            return;
+        }
+        let original = url(&format!("{RELEASE_PAGE}/download/v0.1.0/{ASSET_NAME}"));
+        let asset = url("https://release-assets.githubusercontent.com/github-production-release-asset/1/2?x=1");
+        assert!(allowed_redirect(&[original], &asset));
+        assert!(allowed_response_url(&asset));
+        assert!(!allowed_update_url(asset.as_str()));
+        for target in [
+            "https://release-assets.githubusercontent.com.evil.example/x",
+            "http://release-assets.githubusercontent.com/x",
+            "https://objects.githubusercontent.com:8443/x",
+            "https://github.com/other/releases/download/v0.1.0/vex-win64.zip",
+        ] {
+            let original = url(&format!("{RELEASE_PAGE}/download/v0.1.0/{ASSET_NAME}"));
+            assert!(!allowed_redirect(&[original], &url(target)), "{target}");
+        }
+        assert!(!allowed_redirect(&[url(RELEASE_API)], &asset));
     }
 
     #[test]
@@ -1718,6 +1742,10 @@ mod tests {
             }
             Err(error) => panic!("mirror answers: {error}"),
         };
+        if info.asset_url.is_none() {
+            println!("No release published yet on {RELEASE_HOST}");
+            return;
+        }
         assert_eq!(info.source, RELEASE_HOST);
         assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
         assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));

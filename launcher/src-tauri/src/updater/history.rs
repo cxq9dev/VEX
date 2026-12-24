@@ -123,7 +123,25 @@ fn has_release_assets(release: &ReleaseMetadata) -> bool {
 /// Newest stable release that actually ships a verifiable archive.
 /// Gitea's `/latest` can point to a tag whose assets have not been uploaded
 /// yet (this is exactly what broke v0.9.2 updates).
+fn no_update() -> UpdateInfo {
+    UpdateInfo {
+        current_version: CURRENT_VERSION.to_owned(),
+        latest_version: CURRENT_VERSION.to_owned(),
+        update_available: false,
+        release_name: String::new(),
+        release_url: RELEASE_PAGE.to_owned(),
+        notes: String::new(),
+        asset_url: None,
+        asset_size: None,
+        checksums_url: None,
+        source: RELEASE_HOST.to_owned(),
+    }
+}
+
 fn latest_with_assets(releases: Vec<ReleaseMetadata>) -> Result<UpdateInfo> {
+    if releases.is_empty() {
+        return Ok(no_update());
+    }
     for candidate in releases {
         if candidate.draft || candidate.prerelease || stable(&candidate.tag_name).is_none() {
             continue;
@@ -144,7 +162,7 @@ pub(super) fn release(tag: Option<&str>) -> Result<UpdateInfo> {
             ensure!(stable(tag).is_some(), "Invalid release tag");
             info(fetch(&format!("/tags/{tag}"))?, Some(tag))
         }
-        None => latest_with_assets(fetch("?limit=50")?),
+        None => latest_with_assets(fetch(&releases_query(50))?),
     }
 }
 
@@ -170,7 +188,7 @@ fn eligible(releases: Vec<ReleaseMetadata>) -> Vec<UpdateInfo> {
 }
 
 pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
-    Ok(eligible(fetch("?limit=100")?))
+    Ok(eligible(fetch(&releases_query(100))?))
 }
 
 // The checksum authenticates the ZIP against the release metadata. Check the

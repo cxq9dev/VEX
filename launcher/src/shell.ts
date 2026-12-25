@@ -1013,10 +1013,26 @@ function fitShell(): void {
   positionUpdateMenu()
 }
 
+let fitTimer: ReturnType<typeof setTimeout> | undefined
+
+// Maximize/restore animates through many intermediate sizes. Fitting on
+// every step restarts the tab slab transition and toggles compact header
+// modes mid-animation, which looks broken. Fit once the size settles,
+// with transitions suppressed while the window is moving.
+function scheduleFitShell(): void {
+  document.getElementById('app-frame')?.classList.add('is-resizing')
+  if (fitTimer !== undefined) clearTimeout(fitTimer)
+  fitTimer = setTimeout(() => {
+    fitTimer = undefined
+    fitShell()
+    requestAnimationFrame(() => document.getElementById('app-frame')?.classList.remove('is-resizing'))
+  }, 140)
+}
+
 function mountShell(): void {
   state.tab = normalizeTab(state.tab)
   listenForClose()
-  window.addEventListener('resize', fitShell)
+  window.addEventListener('resize', scheduleFitShell)
   void document.fonts.ready.then(fitShell)
   const brandMark = `<svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" data-tauri-drag-region viewBox="0 0 512 512" width="30" height="30" aria-hidden="true"><defs><linearGradient id="vexShellbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#241055"/><stop offset="1" stop-color="#060814"/></linearGradient><linearGradient id="vexShellv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="0.5" stop-color="#c026d3"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="0" y="0" width="512" height="512" rx="112" fill="url(#vexShellbg)"/><path fill="url(#vexShellv)" d="M92 120 184 120 256 312 256 410 172 410Z"/><path fill="url(#vexShellv)" d="M328 120 420 120 340 410 256 410 256 312Z"/><rect x="0" y="270" width="512" height="20" fill="#0a0c1c"/><rect x="10" y="10" width="492" height="492" rx="102" fill="none" stroke="#7c3aed" stroke-width="7"/></svg>`
 
@@ -1086,7 +1102,7 @@ function mountShell(): void {
   el('canvas')!.addEventListener('scroll', positionUpdateMenu)
   shellObserver?.disconnect()
   shellObserver = new ResizeObserver(entries => {
-    if (entries.some(entry => entry.target !== menu)) fitShell()
+    if (entries.some(entry => entry.target !== menu)) scheduleFitShell()
     else positionUpdateMenu()
   })
   shellObserver.observe(app.querySelector('.top')!)

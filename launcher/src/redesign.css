@@ -119,6 +119,10 @@
 .ul:not(.placed) {
   transition: none;
 }
+.app-frame.is-resizing .slab,
+.app-frame.is-resizing .ul {
+  transition: none;
+}
 .nv {
   position: relative;
   z-index: 1;

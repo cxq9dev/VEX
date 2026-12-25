@@ -5,9 +5,10 @@ use super::PanelPosition;
 use larp_overlay::{Notice, Point, Size, settings::SIZE};
 
 // F9 and notices share a type scale. Keep the smallest HUD body text
-// at 11 pixels when possible, including at reduced user zoom.
-const HUD_SCALE: f32 = 0.64;
-const MIN_TEXT_SCALE: f32 = 11.0 / 13.5;
+// at 14 pixels when possible, including at reduced user zoom, so glyphs
+// rasterize large enough to stay smooth instead of visibly pixelated.
+const HUD_SCALE: f32 = 0.75;
+const MIN_TEXT_SCALE: f32 = 14.0 / 13.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Fit {
@@ -145,9 +146,9 @@ mod tests {
         });
         let graph = view.size();
         for (output, menu, hud, with_graph, banner) in [
-            ((1920, 1080), (1272, 756), (269, 114), (269, 173), (384, 86)),
-            ((2560, 1440), (1696, 1008), (358, 152), (358, 230), (512, 115)),
-            ((3840, 2160), (2544, 1512), (538, 228), (538, 346), (768, 173)),
+            ((1920, 1080), (1272, 756), (315, 134), (315, 203), (450, 101)),
+            ((2560, 1440), (1696, 1008), (420, 179), (420, 270), (600, 135)),
+            ((3840, 2160), (2544, 1512), (630, 268), (630, 405), (900, 203)),
         ] {
             let pixels = |size: Size, fit: Fit| {
                 ((size.width * fit.scale).round() as u32, (size.height * fit.scale).round() as u32)
@@ -216,10 +217,10 @@ mod tests {
         for percent in [75, 100, 125, 150, 200] {
             let fit = corner(output, compact, percent, PanelPosition::TopLeft).unwrap();
             assert_eq!((fit.x, fit.y), (17, 17));
-            let expected = (0.96 * percent as f32 / 100.0).max(11.0 / 13.5);
+            let expected = (1.125 * percent as f32 / 100.0).max(14.0 / 13.5);
             assert!((fit.scale - expected).abs() < 0.001);
         }
-        assert!(corner((1280, 720), compact, 75, PanelPosition::TopLeft).unwrap().scale * 13.5 >= 11.0);
+        assert!(corner((1280, 720), compact, 75, PanelPosition::TopLeft).unwrap().scale * 13.5 >= 14.0);
         let full = Size::new(316.0, 660.0);
         for output in [(1280, 720), (320, 720), (1920, 1080), (3840, 2160)] {
             let fit = corner(output, full, 200, PanelPosition::TopLeft).unwrap();

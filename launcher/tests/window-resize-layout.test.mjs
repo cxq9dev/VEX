@@ -20,6 +20,13 @@ test('resize fitting is deferred until the window size settles', () => {
   assert.match(main, /window\.addEventListener\('resize', \(\) => \{\s*void syncWindowMaxState\(\)/s)
 })
 
+test('compact header modes never resize the brand or the primary tabs', () => {
+  assert.doesNotMatch(css, /\.top\.compact-links \.nv/)
+  assert.doesNotMatch(css, /\.top\.compact-links \.brand/)
+  assert.doesNotMatch(css, /\.top\.icon-links \.nv/)
+  assert.doesNotMatch(css, /\.top\.icon-links \.brand b/)
+})
+
 test('tab marks do not transition while the window is resizing', () => {
   const rule = css.match(/\.app-frame\.is-resizing[^{]*\{([^}]*)\}/s)
   assert.ok(rule, 'missing is-resizing slab rule')

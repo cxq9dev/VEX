@@ -1858,3 +1858,53 @@
     transition: none;
   }
 }
+
+/* Keep every footer control inside the window at any UI scale. A preparing
+   footer needs more vertical room in French and at narrow widths; wrapping is
+   preferable to clipping the progress, checkbox or main action. */
+.actionbar {
+  height: auto;
+  min-height: var(--footer-height);
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding-block: 12px;
+}
+.actionbar .foot-status {
+  min-width: 120px;
+}
+.actionbar .shader-progress {
+  min-width: 160px;
+}
+#play-after-label {
+  min-width: 0;
+  line-height: 1.35;
+}
+.actionbar .launch-group,
+#play-after-label:not([hidden]) + .launch-group {
+  margin-inline-start: auto;
+}
+@media (max-width: 1000px) {
+  .actionbar {
+    gap: 12px 16px;
+  }
+  .actionbar .rail-update-btn {
+    padding-inline: 10px;
+  }
+  .actionbar .foot-status {
+    flex: 1 1 140px;
+  }
+  .actionbar .shader-progress {
+    flex: 1 1 180px;
+    max-width: none;
+  }
+  #play-after-label {
+    flex: 0 1 190px;
+    padding-block: 4px;
+  }
+}
+@media (max-width: 660px) {
+  .actionbar:has(#shader-progress:not([hidden])) .shader-progress {
+    flex-basis: 100%;
+  }
+}

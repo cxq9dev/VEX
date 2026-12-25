@@ -11,7 +11,7 @@ const css = read('../src/redesign.css')
 test('resize fitting is deferred until the window size settles', () => {
   assert.match(shell, /function scheduleFitShell\(\)/)
   assert.match(shell, /window\.addEventListener\('resize', scheduleFitShell\)/)
-  assert.match(shell, /scheduleFitShell\(\).*scheduleFitShell|scheduleFitShell\(\)\n/)
+  assert.ok((shell.match(/scheduleFitShell\(\)/g) ?? []).length >= 3)
   assert.doesNotMatch(shell, /window\.addEventListener\('resize', fitShell\)/)
   assert.match(scale, /function applyUiScaleSoon\(\)/)
   assert.match(main, /applyUiScaleSoon\(\)/)

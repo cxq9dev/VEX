@@ -62,7 +62,7 @@ import { clearTrimUndo } from './vram-fit'
 import { refreshSettings, saveConfig, saveTitleSetting } from './persistence'
 import { el, formatTimestamp, shaderFolderIssue } from './render'
 import { beginPreparation, finishPreparation } from './preparation'
-import { applyUiScale, writeUiScale } from './scale'
+import { applyUiScale, applyUiScaleSoon, writeUiScale } from './scale'
 import {
   app,
   applyTokenColorChange,
@@ -633,7 +633,9 @@ async function main(): Promise<void> {
   playBrandIntro()
   window.addEventListener('resize', () => {
     void syncWindowMaxState()
-    void applyUiScale()
+    // Debounced: intermediate sizes around maximize/restore must not
+    // step the zoom while the OS animates the window.
+    applyUiScaleSoon()
   })
 
   if (state.boot.notice) {

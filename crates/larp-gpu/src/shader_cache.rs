@@ -2,6 +2,8 @@
 //! Otherwise use the complete translator source and settings fingerprint.
 //! Both paths include variant, per-program rules, strips and container.
 //! Manifest framework adapted from ka1qux / Clancy. VSH5 stays key-bound.
+//! The "vodka" hash domains are persistence protocol identifiers, not visible
+//! branding. Keep them unchanged so existing caches remain reusable by VEX.
 
 use larp_shader::emit::{
     self,
@@ -289,7 +291,7 @@ fn source_stamp(settings: &[u8; 32], warp: bool) -> [u8; 32] {
         *hash.finalize().as_bytes()
     });
     let mut hash = blake3::Hasher::new();
-    hash.update(b"vex source\0");
+    hash.update(b"vodka source\0");
     hash.update(normalized);
     hash.update(&key::unhex::<32>(key::SOURCES_DIGEST).unwrap());
     hash.update(settings);
@@ -511,7 +513,7 @@ fn output_key(
     container: &[u8],
 ) -> CacheKey {
     let input = [
-        b"vex out\0".as_slice(),
+        b"vodka out\0".as_slice(),
         &FORMAT.to_le_bytes(),
         signature,
         &digest.to_be_bytes(),
@@ -1101,7 +1103,7 @@ pub const FORMAT: u32 = key::BODY_FORMAT;
 
 fn digest_body_bytes(body: &[u8]) -> u64 {
     let mut hash = blake3::Hasher::new();
-    hash.update(b"vex translation body\0");
+    hash.update(b"vodka translation body\0");
     hash.update(&FORMAT.to_le_bytes());
     hash.update(body);
     u64::from_be_bytes(hash.finalize().as_bytes()[..8].try_into().unwrap())
@@ -1115,7 +1117,7 @@ pub fn abi_digest(shader: &HostShader) -> [u8; 32] {
     let mut abi = shader.clone();
     abi.dxil.clear();
     let mut hash = blake3::Hasher::new();
-    hash.update(b"vex translation abi\0");
+    hash.update(b"vodka translation abi\0");
     hash.update(&encode_body(&abi));
     *hash.finalize().as_bytes()
 }

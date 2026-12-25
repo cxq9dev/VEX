@@ -30,6 +30,7 @@ fn manifest_in_tree_parses() {
     if dir.join("manifest.txt").exists() {
         let (text, packed, ids) = read_directory(&dir).unwrap();
         let expected = Manifest::parse(&text, &packed, &ids).unwrap();
+        assert_eq!(expected.sources, SOURCES_DIGEST, "in-tree translation table is stale");
         assert_eq!(manifest(), Some(&expected));
     } else {
         assert!(manifest().is_none())
@@ -55,27 +56,11 @@ fn nvidia_output_matches_v090() {
 }
 
 #[test]
-#[ignore = "requires the regenerated release translation table"]
-fn activate_rays_matches_across_radeon_profiles() {
-    let table = manifest().expect("missing or invalid release table");
-    assert_eq!(table.sources, SOURCES_DIGEST, "regenerate the translation table");
-    let id = table.ids().iter().find(|id| short(id) == 0x39f0_e9ae_b156_a61c).unwrap();
-    let digest = |name: &str| {
-        let index = table.profiles.iter().position(|p| p.name == name).unwrap();
-        let Some(Expected::Digest(digest)) = table.expected(index as u16, id, Covered::Base) else {
-            panic!("missing ActivateRays translation for {name}");
-        };
-        digest
-    };
-    assert_eq!(digest("amd-rdna2"), digest("amd"));
-}
-
-#[test]
 fn manifest_damage_holds_for_nothing() {
     let (header, files) = fixture();
     let (text, packed, ids) = assemble(&header, &files).unwrap();
     let table = Manifest::parse(&text, &packed, &ids).unwrap();
-    assert_eq!(table.expected(4, &[1; 32], Covered::Base), Some(Expected::Digest(6)));
+    assert_eq!(table.expected(0, &[1; 32], Covered::Base), Some(Expected::Digest(2)));
     assert_eq!(
         table.expected(0, &[1; 32], Covered::Quad),
         Some(Expected::TranslationError)
@@ -92,17 +77,21 @@ fn manifest_damage_holds_for_nothing() {
         header.replace("format 1", "format 2"),
         header.replace("programs 2", "programs 4294967296"),
         header.replace("programs 2", "programs 02"),
-        header.replace("profile amd ", "profile nvidia "),
         header.replace("profile nvidia ", "profile amd "),
+        header.replacen("profile nvidia ", "profile nvidia profile ", 1),
         header.replace("settings=1", "settings=2"),
         header.replace(&hex(&p.signature), "ABC"),
         header.replace(&hex(&p.signature), &hex(&[0; 16])),
     ] {
         assert!(assemble(&broken, &files).is_err());
     }
-    assert!(pack(&text, &files[..4]).is_err());
+    assert!(pack(&text, &files[..0]).is_err());
     let mut swapped = files.clone();
-    swapped.swap(0, 1);
+    if swapped.len() > 1 {
+        swapped.swap(0, 1);
+    } else {
+        swapped.push(files[0].clone());
+    }
     assert!(pack(&text, &swapped).is_err());
     for bad in [
         files[0].repeat(2),
@@ -123,14 +112,24 @@ fn manifest_damage_holds_for_nothing() {
         assert!(Manifest::parse(&text, &packed[..n], &ids).is_err())
     }
     // Recompute the checksum so every malformed length/index reaches the binary parser.
-    for at in [0, 4, 8, 12, 28, 108, 112, 116] {
+    // Offsets derive from the packed layout (header, ids, quad count, quad
+    // records) so they stay in range for the shipped single-profile table.
+    let mut offsets = vec![0, 4, 8, 12];
+    if packed.len() > 36 {
+        offsets.push(28);
+    }
+    offsets.push(packed.len() - 16);
+    offsets.push(packed.len() - 12);
+    offsets.sort_unstable();
+    offsets.dedup();
+    for at in offsets {
         let mut bytes = packed.clone();
         bytes[at..at + 4].fill(0xff);
-        if at == 28 || at == 116 {
+        if at == 28 {
             bytes[at..at + 8].fill(0)
         }
         let mut h = blake3::Hasher::new();
-        for v in [b"vex translation table\0".as_slice(), header.as_bytes(), &bytes, &ids] {
+        for v in [b"vodka translation table\0".as_slice(), header.as_bytes(), &bytes, &ids] {
             h.update(v);
         }
         let malformed = format!("{header}table {}\n", h.finalize().to_hex());
@@ -181,7 +180,7 @@ fn sources_digest_covers_every_file() {
     }
     entries.sort();
     let mut h = blake3::Hasher::new();
-    h.update(b"vex translator sources\0");
+    h.update(b"vodka translator sources\0");
     for (p, s) in entries {
         let Some(stock) = stock_source(&p, s.replace("\r\n", "\n").as_bytes()) else { continue };
         for item in [p, String::from_utf8(stock).unwrap()] {

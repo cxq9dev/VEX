@@ -126,9 +126,18 @@ pub struct TranslationFixture {
 
 impl TranslationProfile {
     pub const ALL: [Self; 5] = [Self::Nvidia, Self::Amd, Self::AmdRdna2, Self::AmdRdna4, Self::AmdWine];
+    /// Profiles embedded in the release translation table. VEX releases are
+    /// NVIDIA-only; the other variants remain for hardware detection.
+    pub const RELEASE: [Self; 1] = [Self::Nvidia];
 
     pub fn name(self) -> &'static str {
-        emit::key::PROFILES[self as usize]
+        match self {
+            Self::Nvidia => "nvidia",
+            Self::Amd => "amd",
+            Self::AmdRdna2 => "amd-rdna2",
+            Self::AmdRdna4 => "amd-rdna4",
+            Self::AmdWine => "amd-wine",
+        }
     }
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -1151,9 +1160,10 @@ mod tests {
         }
         assert_eq!(GpuFamily::detect(Vendor::Amd, 0x73f0, ""), GpuFamily::Rdna3);
         assert_eq!(
-            TranslationProfile::ALL.map(TranslationProfile::name),
+            TranslationProfile::RELEASE.map(TranslationProfile::name),
             emit::key::PROFILES
         );
+        assert_eq!(TranslationProfile::parse("amd"), Some(TranslationProfile::Amd));
         assert!(TranslationProfile::parse("unknown").is_none());
     }
 

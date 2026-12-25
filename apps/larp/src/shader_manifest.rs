@@ -328,7 +328,7 @@ pub(crate) fn run(
     let mut files = Vec::new();
     let exe = std::env::current_exe()?;
     // Keep the process-global fixture isolated and give each profile the full budget.
-    for profile in TranslationProfile::ALL {
+    for profile in TranslationProfile::RELEASE {
         let name = profile.name();
         let status = Command::new(&exe)
             .args(["shader-manifest", "--check", "--worker", name, "--jobs"])

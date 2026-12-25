@@ -89,22 +89,25 @@ impl Theme {
         }
     }
 
+    // Mirrors the launcher's default VEX preset tokens (palette.ts), so the
+    // in-game overlays match the launcher when the user has not customized
+    // colors: the launcher only sends the preset name plus overrides.
     pub const EMBER: Self = Self {
-        bg: Rgb::hex(0x0c0b0a),
-        panel: Rgb::hex(0x141210),
-        surface: Rgb::hex(0x1c1917),
-        hover: Rgb::hex(0x26221f),
-        line: Rgb::hex(0x2a2522),
-        line_strong: Rgb::hex(0x433b35),
-        fg: Rgb::hex(0xf5f2ee),
-        muted: Rgb::hex(0xa89f96),
-        subtle: Rgb::hex(0x736a62),
-        accent: Rgb::hex(0xf97316),
-        on_accent: Rgb::hex(0x140900),
+        bg: Rgb::hex(0x0a0714),
+        panel: Rgb::hex(0x120d20),
+        surface: Rgb::hex(0x1a132e),
+        hover: Rgb::hex(0x241a3e),
+        line: Rgb::hex(0x2b2142),
+        line_strong: Rgb::hex(0x48366b),
+        fg: Rgb::hex(0xf5f1ff),
+        muted: Rgb::hex(0xa99fc4),
+        subtle: Rgb::hex(0x746a91),
+        accent: Rgb::hex(0xc084fc),
+        on_accent: Rgb::hex(0x140a22),
         ok: Rgb::hex(0x4ade80),
         warn: Rgb::hex(0xfbbf24),
         on_warn: Rgb::hex(0x1a1200),
-        danger: Rgb::hex(0xf87171),
+        danger: Rgb::hex(0xfb7185),
     };
 
     const OBSIDIAN: Self = Self {
@@ -251,7 +254,7 @@ impl Theme {
         danger: Rgb::hex(0xffffff),
     };
 
-    /// The launcher sends `ember;accent=#f97316;...`. A named preset resets
+    /// The launcher sends `ember;accent=#c084fc;...`. A named preset resets
     /// the palette. Apply overrides before choosing text for the coloured fills.
     pub fn parse(spec: &str) -> Self {
         Self::parse_from(spec, Self::EMBER)
@@ -385,13 +388,13 @@ mod tests {
     #[test]
     fn mouse_accents_follow_the_last_preset_and_valid_overrides() {
         for (spec, expected) in [
-            ("ember", 0xf97316),
+            ("ember", 0xc084fc),
             ("vice", 0xff4d8d),
             ("ocean", 0x18e0d0),
             ("sunset", 0xff9442),
             ("preset = INK ; Accent = #12aBcD ; fg=#abc123", 0x12abcd),
             ("accent=123456", 0x123456),
-            ("vice;accent=#00aacc;ember", 0xf97316),
+            ("vice;accent=#00aacc;ember", 0xc084fc),
             ("ocean;accent=#bad;unknown", 0x18e0d0),
             ("vice;accent=#00aacc;accent=#aa4488;accent=oops", 0xaa4488),
         ] {

@@ -13,8 +13,11 @@ test('resize fitting is deferred until the window size settles', () => {
   assert.match(shell, /window\.addEventListener\('resize', scheduleFitShell\)/)
   assert.ok((shell.match(/scheduleFitShell/g) ?? []).length >= 3)
   assert.doesNotMatch(shell, /window\.addEventListener\('resize', fitShell\)/)
-  assert.match(scale, /function applyUiScaleSoon\(\)/)
-  assert.match(main, /applyUiScaleSoon\(\)/)
+  // Zoom must not change on resize: it applies at startup or immediately
+  // when the user picks a size, never mid-resize.
+  assert.doesNotMatch(scale, /applyUiScaleSoon/)
+  assert.doesNotMatch(main, /applyUiScaleSoon/)
+  assert.match(main, /window\.addEventListener\('resize', \(\) => \{\s*void syncWindowMaxState\(\)/s)
 })
 
 test('tab marks do not transition while the window is resizing', () => {

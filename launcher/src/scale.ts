@@ -88,23 +88,9 @@ async function applyUiScale(): Promise<void> {
   document.documentElement.style.zoom = targetZoom === nativeZoom ? '' : String(targetZoom / nativeZoom)
 }
 
-let resizeTimer: ReturnType<typeof setTimeout> | undefined
-
-// Window maximize/restore fires a burst of resize events while the OS
-// animates. Measuring intermediate sizes would step the zoom repeatedly
-// and make the transition look broken, so resize-driven changes wait
-// until the size settles. Manual size choices still apply immediately.
-function applyUiScaleSoon(): void {
-  if (resizeTimer !== undefined) clearTimeout(resizeTimer)
-  resizeTimer = setTimeout(() => {
-    resizeTimer = undefined
-    void applyUiScale()
-  }, 150)
-}
-
 function renderUiScaleControl(): string {
   const current = readUiScale()
   return renderChoices('ui-scale', 'size', 'Interface size', current, UI_SCALE_CHOICES.map(([value, label]) => ({ value, label })))
 }
 
-export { applyUiScale, applyUiScaleSoon, computeAutoUiZoom, readUiScale, renderUiScaleControl, writeUiScale }
+export { applyUiScale, computeAutoUiZoom, readUiScale, renderUiScaleControl, writeUiScale }

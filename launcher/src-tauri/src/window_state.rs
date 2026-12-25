@@ -301,8 +301,9 @@ mod custom_frame {
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{
-                DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+                DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TRANSITIONS_FORCEDISABLED,
+                DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+                DwmSetWindowAttribute,
             },
             Gdi::{
                 ClientToScreen, CreateSolidBrush, DCX_CACHE, DCX_WINDOW, DeleteObject,
@@ -629,6 +630,12 @@ mod custom_frame {
             let corner = DWMWCP_ROUND;
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
                 (&raw const corner).cast(), size_of_val(&corner) as u32);
+            // The DWM maximize/restore animation stretches the webview's
+            // last frame across the new size until it repaints, which looks
+            // like broken, distorted motion. Switch sizes instantly instead.
+            let transitions = 1u32;
+            let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED,
+                (&raw const transitions).cast(), size_of_val(&transitions) as u32);
         }
     }
 

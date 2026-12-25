@@ -62,7 +62,7 @@ import { clearTrimUndo } from './vram-fit'
 import { refreshSettings, saveConfig, saveTitleSetting } from './persistence'
 import { el, formatTimestamp, shaderFolderIssue } from './render'
 import { beginPreparation, finishPreparation } from './preparation'
-import { applyUiScale, applyUiScaleSoon, writeUiScale } from './scale'
+import { applyUiScale, writeUiScale } from './scale'
 import {
   app,
   applyTokenColorChange,
@@ -633,9 +633,9 @@ async function main(): Promise<void> {
   playBrandIntro()
   window.addEventListener('resize', () => {
     void syncWindowMaxState()
-    // Debounced: intermediate sizes around maximize/restore must not
-    // step the zoom while the OS animates the window.
-    applyUiScaleSoon()
+    // Deliberately no zoom change here: auto zoom applies at startup and
+    // manual size choices apply immediately. Changing the webview zoom
+    // mid-resize makes the content pop after the window has settled.
   })
 
   if (state.boot.notice) {

@@ -4,7 +4,7 @@ import { requiredSetupFailure, syncRunnerControls } from './runner-settings'
 import { actionbar, requestPlayAfterFocus, updateActionbar, updateTopbarLiveChip } from './actionbar'
 import { applyGraphicsPreset, resetExperimental, undoGraphicsPreset } from './graphics-presets'
 import { clearTrimUndo, handleFitAction } from './vram-fit'
-import { setPlayWhenDone } from './preparation'
+import { setPlayWhenDone, shadersReady } from './preparation'
 import { checkForUpdates, dismissUpdate, drawUpdateUi, guardRepeat, positionUpdateMenu, showPreviousVersions, showUpdate, updateLocksClose } from './updates'
 import { icons, pathsReady } from './controls'
 import { refreshDisplays } from './displays'
@@ -781,7 +781,13 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'hero-play':
     case 'topbar-launch':
       if (state.process?.active) await stopProcess()
-      else await launchProcess('play')
+      // Prepare first when this session has not completed preparation for
+      // the current inputs, so pipeline compilation happens on the
+      // preparation screen instead of stuttering through gameplay. The
+      // menu keeps an explicit Play now option for an immediate launch.
+      else if (!shadersReady() && !state.runtimeAuto?.active && pathsReady('shaders', state.pathStates)) {
+        await launchProcess('shaders', true)
+      } else await launchProcess('play')
       break
     case 'stop-process':
       await stopProcess()

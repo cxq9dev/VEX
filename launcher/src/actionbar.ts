@@ -109,7 +109,8 @@ function updateActionbar(): void {
   main.innerHTML = `${active ? icons.stop : icons.play}<span>${esc(label)}</span>`
   main.classList.toggle('is-running', active)
   main.disabled = !!state.stopping || (active ? !!state.starting : !!blocked || !firstRunReady())
-  main.title = !active && !firstRunReady() ? firstRunPlayHint() : ''
+  main.title = !active && !firstRunReady() ? firstRunPlayHint()
+    : !active && !shadersReady() && !state.runtimeAuto?.active && pathsReady('shaders', state.pathStates) ? t('Prepare & play') : ''
 
   const more = el<HTMLButtonElement>('launch-more')!
   more.hidden = active

@@ -585,7 +585,15 @@ fn build_for_adapter(
         child.env("LARP_DISPLAY", display);
     }
     ctx.play(&mut child, config);
-    child.args(["--console", &launch.console]);
+    // The engine's Console enum only accepts series-x/series-s. Map any other
+    // launcher profile (e.g. ps5-pro) to series-x for the CLI argument while
+    // keeping the saved profile value for everything else.
+    let engine_console = if launch.console == "series-s" {
+        "series-s"
+    } else {
+        "series-x"
+    };
+    child.args(["--console", engine_console]);
     for (flag, value) in [
         ("--stream-budget", launch.stream_budget),
         ("--card-budget", launch.card_budget),

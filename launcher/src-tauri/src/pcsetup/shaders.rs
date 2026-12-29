@@ -373,10 +373,32 @@ mod tests {
             };
             table.lines().filter_map(row).collect()
         };
-        let runtime = rows(include_str!("../../../../crates/larp-gpu/src/shader_replace.rs"), "const LEGACY_TILE_DXIL");
-        assert_eq!(runtime.len(), OLD_TILE_SHADERS.len());
-        assert_eq!(rows(include_str!("shaders.rs"), "const OLD_TILE_SHADERS"), runtime);
-        assert!(OLD_TILE_SHADERS.iter().zip(&runtime).all(|(old, row)| old.0 == row.0 && old.1.len() == 64));
+        // The Tequila engine retired LEGACY_TILE_DXIL: shader replacement is
+        // now refused by content validation, not by a fixed legacy table. The
+        // launcher keeps its frozen mirror only for early detection of files
+        // from pre-Tequila releases, so the runtime must stay table-free.
+        let runtime_source =
+            include_str!("../../../../crates/larp-gpu/src/shader_replace.rs");
+        assert!(
+            !runtime_source.contains("LEGACY_TILE_DXIL"),
+            "the runtime table returned; re-mirror it in OLD_TILE_SHADERS"
+        );
+        // The frozen mirror itself stays internally consistent.
+        let mirror = rows(include_str!("shaders.rs"), "const OLD_TILE_SHADERS");
+        assert!(!mirror.is_empty());
+        assert!(
+            mirror.iter().all(|(size, digest)| {
+                *size > 0
+                    && digest.len() == 64
+                    && digest.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            }),
+            "OLD_TILE_SHADERS rows must be (size, 64-char lowercase SHA-256)"
+        );
+        let mut digests: Vec<_> = mirror.iter().map(|(_, digest)| *digest).collect();
+        let before = digests.len();
+        digests.sort();
+        digests.dedup();
+        assert_eq!(digests.len(), before, "OLD_TILE_SHADERS must not repeat a digest");
     }
 
     #[test]

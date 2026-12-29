@@ -20,10 +20,10 @@ pub(super) fn append_action_args(
         Kind::Play => {} // Already built by prepare_command.
         Kind::Shaders => {
             crate::platform::prepare(child, config, translate);
-            // Offline pipelines are keyed by console. Legacy translate has no such flag.
-            if !translate {
-                child.args(["--console", &config.launch.console]);
-            }
+            // The Tequila engine's prepare-shaders/translate subcommands have no
+            // --console flag (only run does), and its cache key does not depend
+            // on the console. Passing it made the engine exit with clap error 2
+            // and blocked every launch with a false "older release" refusal.
             child.args(prepare_args(&config.launch.prepare_mode));
         }
         Kind::Profile => {
@@ -161,23 +161,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prepare_uses_the_gameplay_console_in_every_mode() {
+    fn prepare_never_passes_the_console_flag_to_the_engine() {
+        // Tequila's prepare-shaders/translate subcommands reject --console
+        // (clap error 2), which used to block every launch with a false
+        // "older release" refusal. The console only reaches the run command.
         let mut config = Config::default();
-        for console in ["series-s", "series-x"] {
+        for console in ["series-s", "series-x", "ps5-pro"] {
             config.launch.console = console.into();
             for mode in ["fast", "balanced", "full"] {
                 config.launch.prepare_mode = mode.into();
                 let mut child = Command::new("vex");
                 append_action_args(&mut child, &config, Kind::Shaders, false);
                 let args: Vec<_> = child.get_args().collect();
+                assert!(
+                    !args.iter().any(|arg| arg == "--console"),
+                    "{console}/{mode} must not pass --console to prepare-shaders"
+                );
                 let options = if crate::platform::WRAPPED {
                     assert_eq!(args[2], "--");
                     &args[3..]
                 } else {
                     &args[2..]
                 };
-                assert_eq!(&options[..2], ["--console", console]);
-                assert_eq!(&options[2..], prepare_args(mode));
+                assert_eq!(options, prepare_args(mode));
             }
         }
     }

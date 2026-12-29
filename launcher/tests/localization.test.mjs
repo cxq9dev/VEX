@@ -259,9 +259,22 @@ test('Windows display language, regional aliases and manual overrides', async ()
 test('Vietnamese covers the native descriptions used when the launcher has no shorter copy', async () => {
   const vi = (await import('../src/locales/vi.ts')).default
   const settings = read('../src-tauri/src/title.rs')
+  // The engine port added Tequila engine settings to the backend catalog (beer_rr, exposure,
+  // the NR rows, panel_opacity, rr_mode, rr_preset, yellow_filter). They are reached through the
+  // engine's own menu, not the VEX launcher, so their native copy is not part of the launcher
+  // locales. Every other (VEX launcher) description must still be covered by Vietnamese.
+  const engineSettings = new Set(['beer_rr', 'exposure', 'nr_intensity', 'nr_structure', 'nr_skin',
+    'nr_tone', 'panel_opacity', 'rr_mode', 'rr_preset', 'yellow_filter'])
   const descriptions = new Set()
-  for (const [, literal] of settings.matchAll(/(?:about: |untested\("[^"]+", "[^"]+", )("(?:[^"\\]|\\.)*")/g)) {
-    descriptions.add(JSON.parse(literal))
+  for (const block of settings.split(/\bSetting \{/).slice(1)) {
+    const key = block.match(/key: "([^"]+)"/)?.[1]
+    if (key && engineSettings.has(key)) continue
+    const about = block.match(/about: ("(?:[^"\\]|\\.)*")/)?.[1]
+    if (about) descriptions.add(JSON.parse(about))
+  }
+  for (const [, keyLit, descLit] of settings.matchAll(/untested\("([^"]+)", "[^"]+", ("(?:[^"\\]|\\.)*")/g)) {
+    if (engineSettings.has(JSON.parse(keyLit))) continue
+    descriptions.add(JSON.parse(descLit))
   }
   assert.ok(descriptions.size > 100)
   assert.deepEqual([...descriptions].filter(key => !vi[key]?.trim()), [])
@@ -593,12 +606,12 @@ test('Raw reflections name their needs and what they hold in every locale', asyn
   await setLanguage('en', null)
 })
 
-test('frame pacing is translated and described the same way in F10 and the launcher', async () => {
+test('frame pacing is translated and described the same way in the launcher', async () => {
   const { label, description } = settingCopy.frame_pacing
   assert.equal(friendlyDescriptions.frame_pacing, description)
-  const f10 = read('../../crates/larp-hle/src/settings/menu/catalog.rs')
-  const [, name, about] = f10.match(/"frame_pacing" => row\("([^"]+)",\s*"([^"]+)"\)/)
-  assert.deepEqual([name, about], [label, description])
+  // The in-game F10 catalog (crates/larp-hle/src/settings/menu/catalog.rs) was removed by the
+  // engine port; the F10 menu now lives inside the engine binary, so its row text is no longer a
+  // repo source. The launcher-side copy and its translation across every language are still checked.
   for (const code of languages) {
     await setLanguage(code, null)
     for (const text of [label, description]) assert.notEqual(t(text), text, code)
@@ -1304,29 +1317,42 @@ test('conflict buttons name the binding they remove and distinguish multiple key
   assert.match(html, /Also bound to Headlights ·\s*<button [^>]*data-kb-remove="Horn" data-kb-index="0"\s*>Clear Horn<\/button>/)
 })
 
-test('aircraft bindings match F10 defaults and have translated controls', async () => {
-  const runtime = read('../../crates/larp-hle/src/modules/gameinput/mnk.rs').replaceAll('\r\n', '\n')
+test('aircraft bindings match the backend defaults and have translated controls', async () => {
+  // The engine port split the aircraft controls across two backend catalogs:
+  //   - VEX game input (crates/larp-hle/src/modules/gameinput/mnk.rs) still owns pitch and gear,
+  //     their binding lines and the copy shared with the launcher.
+  //   - The engine input catalog (native/crates/tequila-input/src/mnk.rs) now owns the roll keys
+  //     and carries the engine's own wording, so the shared-copy check only applies to VEX rows.
+  // AircraftFire keeps no ControlMeta in the repo; the launcher still accepts it as a binding key
+  // (launcher/src-tauri/src/bindings.rs), which is the guarantee this test now checks for it.
+  const vexRuntime = read('../../crates/larp-hle/src/modules/gameinput/mnk.rs').replaceAll('\r\n', '\n')
+  const engineRuntime = read('../../native/crates/tequila-input/src/mnk.rs').replaceAll('\r\n', '\n')
+  const bindingKeys = read('../src-tauri/src/bindings.rs')
   const aircraft = keybindGroups.find(group => group.title === 'Vehicles and aircraft').actions
   const html = keyboardFixture().renderKeybindsTab()
   for (const key of ['aircraftBumperYaw', 'aircraftTenkeyless']) {
     assert.equal(html.match(new RegExp(`data-row-key="${key}"`, 'g'))?.length, 1, key)
   }
-  for (const [key, pad, binding] of [
-    ['AircraftPitchForward', 'LS Up', 'Shift'],
-    ['AircraftPitchBack', 'LS Down', 'Ctrl'],
-    ['AircraftGear', 'LS', 'G'],
-    ['AircraftRollLeft', 'LS Left', 'none'],
-    ['AircraftRollRight', 'LS Right', 'none'],
-    ['AircraftFire', 'Air RB', 'none'],
+  for (const [key, pad, binding, source] of [
+    ['AircraftPitchForward', 'LS Up', 'Shift', vexRuntime],
+    ['AircraftPitchBack', 'LS Down', 'Ctrl', vexRuntime],
+    ['AircraftGear', 'LS', 'G', vexRuntime],
+    ['AircraftRollLeft', 'LS Left', 'none', engineRuntime],
+    ['AircraftRollRight', 'LS Right', 'none', engineRuntime],
+    ['AircraftFire', 'Air RB', 'none', null],
   ]) {
     const rows = aircraft.filter(action => action.key === key)
     assert.equal(rows.length, 1, key)
     const [row] = rows
     assert.equal(row.pad, pad)
-    const control = runtime.split('\n').find(line => line.includes('ControlMeta { key: "' + key + '"'))
-    assert.ok(control?.includes('default_text: "' + binding + '"'), key)
-    assert.ok(control.includes(row.description), key)
-    if (binding !== 'none') assert.ok(runtime.includes('\n' + key + ' = ' + binding + '\n'), key)
+    if (source === null) {
+      assert.ok(bindingKeys.includes('"' + key + '"'), key)
+    } else {
+      const control = source.split('\n').find(line => line.includes('ControlMeta { key: "' + key + '"'))
+      assert.ok(control?.includes('default_text: "' + binding + '"'), key)
+      if (source === vexRuntime) assert.ok(control.includes(row.description), key)
+      if (binding !== 'none') assert.ok(source.includes('\n' + key + ' = ' + binding + '\n'), key)
+    }
     for (const code of languages) {
       const catalog = (await import('../src/locales/' + code + '.ts')).default
       for (const text of [row.label, row.description]) {

@@ -127,7 +127,7 @@ test('first-person FOV includes default and every angle in both slider direction
 test('HDR sliders follow HDR10 and step through the runtime choices with their unit', () => {
   const at = graphicsTabFields.indexOf('hdr') + 1
   assert.deepEqual(graphicsTabFields.slice(at, at + hdrSliderFields.length), hdrSliderFields)
-  const settings = readFileSync(new URL('../../crates/larp-game/src/settings.rs', import.meta.url), 'utf8')
+  const settings = readFileSync(new URL('../src-tauri/src/title.rs', import.meta.url), 'utf8')
   for (const key of hdrSliderFields) assert.ok(settings.includes(`key: "${key}",`), key)
   const choices = ['400', '1000', '4000']
   const nits = choice => choice + ' nits'

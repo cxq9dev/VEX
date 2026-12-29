@@ -18,7 +18,7 @@ const nodes = [
     ts.isVariableStatement(node) && ['TITLE_CASE', 'customHint'].includes(node.declarationList.declarations[0].name.getText())),
 ]
 const script = launcherScript(nodes.map(node => node.getText().replace(/^export /, '')).join('\n'))
-const title = readFileSync(new URL('../../crates/larp-game/src/settings.rs', import.meta.url), 'utf8')
+const title = readFileSync(new URL('../src-tauri/src/title.rs', import.meta.url), 'utf8')
 const advanced = [...title.matchAll(/untested\("([^"]+)".*/g)]
 const t = (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i])
 

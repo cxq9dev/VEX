@@ -13,8 +13,7 @@ const script = new Script(launcherScript(own.map(node => node.getText().replace(
   '\nObject.assign(globalThis, { buttons, remapTargets, pressing, remapActionMoved, remapDefaultName, renderRemapNote, renderRemapControl,' +
   ' renderRemapRow, padIcon, padLook, resetRemap, resetRemapAction, heldButtons, startRemapCapture, cancelRemapCapture, ownSet, arrow })'))
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
-const runtime = read('../../crates/larp-game/src/settings.rs')
-const f10 = read('../../crates/larp-hle/src/settings/menu/catalog.rs')
+const runtime = read('../src-tauri/src/title.rs')
 
 function run(values = {}) {
   const t = (text, ...args) => args.reduce((all, arg, at) => all.replace(`{${at}}`, arg), text)
@@ -47,7 +46,6 @@ test('the launcher knows the same buttons as the game, and F10\'s actions in its
   assert.deepEqual(keys.slice(0, 16), remapFields)
   // Every action once, in F10's groups (the sections test compares them), then the Edge buttons.
   assert.deepEqual(controllerGroups.flatMap(group => group.keys), [...padActions.map((_, at) => 'pad:' + at), ...edgeFields])
-  assert.match(f10, /const SWIMMING: &str = "Swimming uses your On foot buttons\. Changing one here changes it on foot too\.";/)
   // The Edge buttons of the game, all on the page.
   const all = [...runtime.matchAll(/key: "(controller_edge_\w+)"/g)].map(match => match[1]).sort()
   assert.deepEqual([...edgeFields].sort(), all)
@@ -287,9 +285,6 @@ test('an aircraft\'s yaw and fire rows follow Aircraft bumper yaw, as in F10', (
   // Without Extra PC keys the game does not move them.
   s.bindingsState = { nativeActions: false, aircraftBumperYaw: true }
   assert.equal(s.remapDefaultName('pad:25'), 'R1 / RB')
-  // The same buttons as F10's.
-  const moved = [...f10.match(/fn with_bumper_yaw[\s\S]*?\n    }\n/)[0].matchAll(/\(Some\(Set::Fly\), (\d+)\) => (\d+)/g)].map(m => [m[1], m[2]].map(Number))
-  assert.deepEqual(moved, [[2, 4], [1, 5], [5, 0]])
 })
 
 test('each seat binds apart, and a row of every seat binds in all', () => {

@@ -258,7 +258,7 @@ test('Windows display language, regional aliases and manual overrides', async ()
 
 test('Vietnamese covers the native descriptions used when the launcher has no shorter copy', async () => {
   const vi = (await import('../src/locales/vi.ts')).default
-  const settings = read('../../crates/larp-game/src/settings.rs')
+  const settings = read('../src-tauri/src/title.rs')
   const descriptions = new Set()
   for (const [, literal] of settings.matchAll(/(?:about: |untested\("[^"]+", "[^"]+", )("(?:[^"\\]|\\.)*")/g)) {
     descriptions.add(JSON.parse(literal))
@@ -855,7 +855,7 @@ function requiredMessages() {
       if (key !== 'gameLanguage' || value === 'auto') required.add(label)
     }
   }
-  const settings = read('../../crates/larp-game/src/settings.rs')
+  const settings = read('../src-tauri/src/title.rs')
   for (const label of titleChoiceLabels(settings)) required.add(label)
   for (const root of modules) {
     function scan(node) {
@@ -1339,7 +1339,7 @@ test('aircraft bindings match F10 defaults and have translated controls', async 
 test('all 14 catalogs and English fallback cover the stick messages', async () => {
   globalThis.document = { documentElement: {} }
   const stickKeys = ['left_stick_sensitivity', 'right_stick_sensitivity', 'left_stick_curve', 'right_stick_curve']
-  const title = read('../../crates/larp-game/src/settings.rs')
+  const title = read('../src-tauri/src/title.rs')
   const messages = new Set(stickKeys.flatMap(key => [
     title.split('key: "' + key + '"')[1].match(/label: "([^"]+)"/)[1],
     friendlyDescriptions[key],

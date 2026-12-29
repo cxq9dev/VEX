@@ -369,7 +369,10 @@ mod tests {
             let table = source.split_once(table).unwrap().1.split_once("];").unwrap().0;
             let row = |line: &'static str| {
                 let size = line.trim().strip_prefix('(')?.split_once(',')?.0;
-                Some((size.replace('_', "").parse().ok()?, line.split_once("// ")?.1.trim()))
+                // The quoted field is the 64-char SHA-256; the `// ` comment is
+                // the 16-char BLAKE3 name from the retired runtime table.
+                let digest = line.split_once('"')?.1.split_once('"')?.0;
+                Some((size.replace('_', "").parse().ok()?, digest))
             };
             table.lines().filter_map(row).collect()
         };

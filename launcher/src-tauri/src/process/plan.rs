@@ -174,7 +174,7 @@ mod tests {
                 append_action_args(&mut child, &config, Kind::Shaders, false);
                 let args: Vec<_> = child.get_args().collect();
                 assert!(
-                    !args.iter().any(|arg| arg == "--console"),
+                    !args.iter().any(|arg| *arg == "--console"),
                     "{console}/{mode} must not pass --console to prepare-shaders"
                 );
                 let options = if crate::platform::WRAPPED {

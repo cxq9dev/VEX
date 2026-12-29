@@ -23,7 +23,7 @@
 //! - Performs zero CPU/GPU work and releases cached backdrop memory when F9 is
 //!   hidden (`Size::Off`).
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use super::advisor::Diagnosis;
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
@@ -31,30 +31,11 @@ use super::theme::{GlassTheme, blend, rgba};
 use crate::framewarp::{OverlayStats as FrameWarpStats, WarpState};
 use crate::hostmem::Pool;
 
-/// Embedded high-DPI Chrome Tequila script logo (`320×156` premultiplied RGBA,
-/// zlib-compressed from `launcher/src/assets/tequila-logo.png`).
+/// Legacy brand bitmap metrics (`320×156`): kept only as the wordmark aspect
+/// ratio so the in-game header/pill layout stays pixel-stable after the
+/// Tequila script logo was replaced by the drawn `VEX` wordmark.
 const TEQUILA_LOGO_W: u32 = 320;
 const TEQUILA_LOGO_H: u32 = 156;
-static TEQUILA_LOGO_ZLIB: &[u8] = include_bytes!("tequila_logo.rgba.zlib");
-
-fn tequila_logo_pixels() -> &'static [[u8; 4]] {
-    static PIXELS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
-    PIXELS.get_or_init(|| {
-        let count = (TEQUILA_LOGO_W as usize) * (TEQUILA_LOGO_H as usize);
-        let mut raw = vec![0u8; count * 4];
-        let (out, rc) = zlib_rs::decompress_slice(
-            &mut raw,
-            TEQUILA_LOGO_ZLIB,
-            zlib_rs::InflateConfig::default(),
-        );
-        if rc != zlib_rs::ReturnCode::Ok || out.len() != count * 4 {
-            return vec![[0, 0, 0, 0]; count];
-        }
-        raw.chunks_exact(4)
-            .map(|c| [c[0], c[1], c[2], c[3]])
-            .collect()
-    })
-}
 
 /// Logical widths (before outer drop-shadow padding and DPI/panel scaling).
 pub(crate) const SIMPLE_W: f32 = 232.0;
@@ -987,10 +968,15 @@ pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &Glas
     canvas.pop_clip();
 }
 
-fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32) -> Rect {
+fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32, color: [u8; 4]) -> Rect {
+    // VEX wordmark in the brand display face: the in-game overlay no longer
+    // shows the old Tequila script logo (no visible Tequila mention in-game).
+    // The legacy 320x156 aspect is kept so header/pill layout stays stable.
     let w = h * (TEQUILA_LOGO_W as f32 / TEQUILA_LOGO_H as f32);
     let rect = Rect::new(x, cy - h * 0.5, w, h);
-    canvas.draw_premul_rgba_bilinear(rect, TEQUILA_LOGO_W, TEQUILA_LOGO_H, tequila_logo_pixels());
+    let (tw, _) = Canvas::measure_text(FontStyle::Display, h, "VEX");
+    let tx = rect.x + (rect.w - tw).max(0.0) * 0.5;
+    canvas.draw_text(tx, rect.y, FontStyle::Display, h, color, TextAlign::Left, "VEX");
     rect
 }
 
@@ -1018,7 +1004,13 @@ fn backdrop_canvas(layout: &HudLayout, theme: &GlassTheme) -> Canvas {
     paint_shell(&mut canvas, layout.shell, s, theme, opacity);
     if let Some(header) = layout.section(Section::Header) {
         let logo_h = if layout.mode == HudMode::Simple { 14.0 } else { 16.0 } * s;
-        draw_logo(&mut canvas, header.x - 1.0 * s, header.center_y(), logo_h);
+        draw_logo(
+            &mut canvas,
+            header.x - 1.0 * s,
+            header.center_y(),
+            logo_h,
+            rgba(theme.palette.fg, 240),
+        );
     }
 
     let mut guard = PERF_BACKDROP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -1852,7 +1844,7 @@ pub(crate) fn render_pipeline_progress_for_output(
     .unwrap_or_else(|| {
         let mut c = Canvas::new(canvas_w, canvas_h);
         paint_shell(&mut c, shell, scale, theme, GLASS_OPACITY);
-        let logo = draw_logo(&mut c, x - s(1.0), title_cy, s(15.0));
+        let logo = draw_logo(&mut c, x - s(1.0), title_cy, s(15.0), rgba(theme.palette.fg, 250));
         let tx = logo.right() + s(9.0);
         c.fill_hline(tx - s(5.0), title_cy - s(5.0), 1.0, s(10.0), theme.divider);
         c.draw_text(

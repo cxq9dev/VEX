@@ -1,4 +1,3 @@
-// Ported from larp-more-better v0.8.1 (GPL-3.0-or-later); the raw reflections are Beer by Foxhound's.
 use std::sync::OnceLock;
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -33,7 +32,7 @@ pub(crate) fn record(
     output: &ID3D12Resource,
     render: [u32; 2],
     jitter: [f32; 2],
-    serial: u64,
+    serial: u16,
 ) -> Result<(), &'static str> {
     plan(trace, depth, normals, output, render, jitter, serial)?.record(list);
     Ok(())
@@ -52,7 +51,7 @@ pub(crate) fn plan<'a>(
     output: &'a ID3D12Resource,
     render: [u32; 2],
     jitter: [f32; 2],
-    serial: u64,
+    serial: u16,
 ) -> Result<Plan<'a>, &'static str> {
     let (reads, [output], words) = bindings(trace, depth, normals, output, render, jitter)?;
     let mismatch = mismatch_ring()?.acquire()?;
@@ -66,7 +65,7 @@ pub(crate) fn plan<'a>(
     Ok(Plan {
         pass,
         mismatch,
-        serial,
+        serial: super::state::stamp_serial(serial),
     })
 }
 
@@ -184,7 +183,6 @@ groupshared float3 sm_n[144];
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
 void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_DispatchThreadID) {
-    RAW_GATE
     uint flat = gtid.y * 8u + gtid.x;
     bool boot_trace = (grid_width & 0x80000000u) != 0u;
     if (flat == 0u) {
@@ -607,7 +605,7 @@ mod tests {
             fixture.dispatch_with_slot(&mut f, &pass, jitter, &slot);
             slot.finish(&f.list, serial)(crate::host::QueueFence {
                 queue: 0,
-                value: serial,
+                value: serial.into(),
             });
             hits.push(f.read(&fixture.output, 2, GUIDES_READ));
             if view == first {
@@ -661,7 +659,7 @@ mod tests {
             let submitted = slot.finish(&f.list, serial);
             submitted(crate::host::QueueFence {
                 queue: 0,
-                value: serial,
+                value: u64::from(serial),
             });
         }
         assert_eq!(fixture.feedback.poll(|_| 0).unwrap(), None);

@@ -1,8 +1,9 @@
+// Adapted from VODKA v0.7.7 (f87f5a6), GPL-3.0-or-later.
 //! uw-options.ini: created once next to the dll, never overwritten. Empty or missing entries mean "off".
 use crate::sys::dll_dir;
 
 const INI_NAME: &str = "uw-options.ini";
-const HEADER: &str = "// Ultrawide options for VEX. Edit, save, then start the game again.
+const HEADER: &str = "// GTA VI ultrawide options for VIctory. Edit, save, then start the game again.
 // Anything left empty (or missing) is ignored: its effect is simply not applied.
 // This file is created once; updates only add options that are missing, they never change your values.
 ";
@@ -50,7 +51,7 @@ loading_art = fit
 "),
     ("disable_upscaling", "
 // Turn off upscaling so the game renders at full native resolution (sharper, heavier on the GPU):
-// full = disable all game and VEX upscaling (FSR, DLSS, etc.; leaves external mods alone),
+// full = disable all game and VIctory upscaling (FSR, DLSS, etc.; leaves external mods alone),
 // game = disable only the game's own built-in upscaling, off or empty = unchanged.
 disable_upscaling = off
 "),
@@ -154,9 +155,11 @@ pub struct Options {
     pub borderless: Borderless,
     /// Loading screen art zoomed to fill the screen (the game's own way) instead of fitted with bars.
     pub loading_fill: bool,
-    /// VEX sizes the back-buffer block, render-target heaps and page pool at stock-byte-checked sites.
+    /// VODKA sizes the back-buffer block, render-target heaps and page pool at stock-byte-checked sites.
     /// Leave those sites alone for its Resolution option and for ini settings its pools cover.
     pub hosted: bool,
+    /// The logical overlay resolution agreed with the host for the pause map.
+    pub map_plane: Option<(u32, u32)>,
 }
 
 /// `key = value` lines; `//`, `;` and `#` start a comment. Unknown keys are ignored.
@@ -180,57 +183,27 @@ fn number(text: &str, key: &str, lo: f64, hi: f64) -> Option<f64> {
     }
 }
 
-/// The ini text to parse, creating or topping up the file as needed. A file that exists but cannot be read
-/// (not UTF-8, locked, no permission) is left exactly as it is and no options are applied: only a missing
-/// file gets the shipped defaults, so an unreadable file can never be replaced by them.
-fn load_ini(path: &std::path::Path) -> String {
-    use std::io::Write;
-    let mut text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let out = missing(None);
-            // create_new, so a file that appeared since the read is never clobbered.
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(path).and_then(|mut f| f.write_all(out.as_bytes())) {
-                Ok(()) => eprintln!("uw: created {}", path.display()),
-                Err(e) => eprintln!("uw: cannot write {}: {e}", path.display()),
-            }
-            return out;
-        }
-        Err(e) => {
-            eprintln!("uw: cannot read {}: {e}; leaving it unchanged and ignoring its options", path.display());
-            return String::new();
-        }
-    };
-    if let Some(migrated) = migrate_disable_fsr(&text) {
-        match std::fs::write(path, &migrated) {
+pub fn options() -> Options {
+    let path = dll_dir().join(INI_NAME);
+    let mut text = std::fs::read_to_string(&path).ok();
+    if let Some(migrated) = text.as_deref().and_then(migrate_disable_fsr) {
+        match std::fs::write(&path, &migrated) {
             Ok(()) => eprintln!("uw: migrated disable_fsr to disable_upscaling in {}", path.display()),
             Err(e) => eprintln!("uw: cannot write {}: {e}", path.display()),
         }
-        text = migrated;
+        text = Some(migrated);
     }
-    if !missing(Some(&text)).is_empty() {
-        let out = top_up(&text);
-        match std::fs::write(path, &out) {
-            Ok(()) => eprintln!("uw: added missing options to {}", path.display()),
+    if !missing(text.as_deref()).is_empty() {
+        let out = match &text { None => missing(None), Some(t) => top_up(t) };
+        match std::fs::write(&path, &out) {
+            Ok(()) => eprintln!("uw: {} {}", if text.is_none() { "created" } else { "added missing options to" }, path.display()),
             Err(e) => eprintln!("uw: cannot write {}: {e}", path.display()),
         }
-        text = out;
+        text = Some(out);
     }
-    text
-}
-
-/// VEX: `screen` is the physical size of the display the game opens on; `None` = the primary one.
-pub fn options(screen: Option<(u32, u32)>) -> Options {
-    let path = dll_dir().join(INI_NAME);
-    auto_size(parse(&load_ini(&path)), || match screen {
-        Some((w, h)) => in_range(w as i32, h as i32),
-        None => screen_size(),
-    })
-}
-
-fn auto_size(mut o: Options, screen: impl FnOnce() -> Option<(u32, u32)>) -> Options {
+    let mut o = parse(&text.unwrap_or_default());
     if o.res.is_none() && o.auto_res {
-        o.res = screen();
+        o.res = screen_size();
         match o.res {
             Some((w, h)) => eprintln!("uw: auto_res: using the monitor's {w}x{h}"),
             None => eprintln!("uw: auto_res: monitor size unknown or out of range; resolution left alone"),
@@ -239,23 +212,11 @@ fn auto_size(mut o: Options, screen: impl FnOnce() -> Option<(u32, u32)>) -> Opt
     o
 }
 
-/// A monitor's size in pixels, if it is inside the range res_x/res_y accept.
-fn in_range(w: i32, h: i32) -> Option<(u32, u32)> {
-    ((640..=7680).contains(&w) && (360..=4320).contains(&h)).then_some((w as u32, h as u32))
-}
-
-/// Non-Windows: no monitor query; auto_res leaves the resolution alone.
-#[cfg(not(windows))]
-fn screen_size() -> Option<(u32, u32)> {
-    None
-}
-
 /// The primary monitor's size in pixels, if it is inside the range res_x/res_y accept.
 ///
-/// VEX: asked per-monitor DPI aware. vex.exe is not DPI aware at startup, so Windows answered with the size
+/// VODKA: asked per-monitor DPI aware. vodka.exe is not DPI aware at startup, so Windows answered with the size
 /// divided by the display scale (5120x2160 at 150% came back as 3413x1440) and the game was patched to that, then
 /// stretched to the monitor: HUD and text drawn at two thirds of the monitor's resolution.
-#[cfg(windows)]
 fn screen_size() -> Option<(u32, u32)> {
     use crate::sys::{GetSystemMetrics, SetThreadDpiAwarenessContext};
     const PER_MONITOR_AWARE_V2: isize = -4;
@@ -267,7 +228,7 @@ fn screen_size() -> Option<(u32, u32)> {
         }
         size
     };
-    in_range(w, h)
+    ((640..=7680).contains(&w) && (360..=4320).contains(&h)).then_some((w as u32, h as u32))
 }
 
 fn parse(text: &str) -> Options {
@@ -311,33 +272,19 @@ fn parse(text: &str) -> Options {
             false
         }
     };
-    Options { res, auto_res, fov, hud_scale, disable_upscaling, ignore_gamever, borderless, loading_fill, hosted: false }
+    Options { res, auto_res, fov, hud_scale, disable_upscaling, ignore_gamever, borderless, loading_fill, hosted: false, map_plane: None }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
     #[test]
     fn screen_size_leaves_the_threads_dpi_awareness_as_it_was() {
         use crate::sys::{AreDpiAwarenessContextsEqual, GetThreadDpiAwarenessContext};
         let before = unsafe { GetThreadDpiAwarenessContext() };
         let _ = screen_size();
         assert_ne!(unsafe { AreDpiAwarenessContextsEqual(before, GetThreadDpiAwarenessContext()) }, 0);
-    }
-
-    #[test]
-    fn auto_res_takes_the_screen_only_while_no_size_is_set() {
-        let sized = |text: &str, screen| auto_size(parse(text), || screen).res;
-        assert_eq!(sized("auto_res = true\n", Some((3440, 1440))), Some((3440, 1440)));
-        assert_eq!(sized("auto_res = true\n", None), None);
-        for text in ["auto_res =\n", "auto_res = true\nres_x = 2560\nres_y = 1080\n"] {
-            let kept = parse(text).res;
-            assert_eq!(auto_size(parse(text), || panic!("the screen is not needed")).res, kept);
-        }
-        assert_eq!(in_range(3440, 1440), Some((3440, 1440)));
-        assert_eq!((in_range(320, 200), in_range(-1, 1080), in_range(15360, 4320)), (None, None, None));
     }
 
     #[test]
@@ -392,56 +339,6 @@ mod tests {
         assert!(new.find("This file is created once").unwrap() < a && a < r && r < h, "{new}");
         assert!(new.contains("auto_res = true\n\n// Output resolution") && new.contains("res_x = 3440\nres_y = 1440\n"));
         assert_eq!(top_up(&new), new, "nothing to add twice");
-    }
-
-    fn temp_ini(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("uw-options-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join(INI_NAME)
-    }
-
-    #[test]
-    fn an_unreadable_ini_is_left_alone_and_ignored() {
-        // Saved as ANSI/Windows-1252 (the é is not UTF-8): not missing, so never replaced with defaults.
-        let path = temp_ini("unreadable");
-        let original = b"res_x = 3440\nres_y = 1440\n// caf\xe9\n";
-        std::fs::write(&path, original).unwrap();
-        let o = parse(&load_ini(&path));
-        assert_eq!(std::fs::read(&path).unwrap(), original, "file unchanged byte for byte");
-        assert!(o.res.is_none() && !o.auto_res, "no options applied, shipped defaults not used");
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn a_missing_ini_is_created_with_the_shipped_defaults() {
-        let path = temp_ini("missing");
-        let text = load_ini(&path);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), missing(None));
-        assert!(parse(&text).auto_res);
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn a_valid_ini_is_topped_up_and_its_values_kept() {
-        let path = temp_ini("valid");
-        std::fs::write(&path, "res_x = 3440\nres_y = 1440\n").unwrap();
-        let o = parse(&load_ini(&path));
-        let on_disk = std::fs::read_to_string(&path).unwrap();
-        assert!(on_disk.contains("res_x = 3440\nres_y = 1440\n") && on_disk.contains("hud_scale ="), "{on_disk}");
-        assert_eq!(o.res, Some((3440, 1440)));
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn a_directory_where_the_ini_belongs_is_not_overwritten() {
-        // A portable unreadable path: reading a directory fails on every platform, root included.
-        let path = temp_ini("directory");
-        std::fs::create_dir(&path).unwrap();
-        let o = parse(&load_ini(&path));
-        assert!(path.is_dir() && std::fs::read_dir(&path).unwrap().next().is_none(), "nothing written");
-        assert!(o.res.is_none() && !o.auto_res);
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

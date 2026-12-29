@@ -28,8 +28,8 @@ impl Console {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Console::SeriesX => "Console X",
-            Console::SeriesS => "Console S",
+            Console::SeriesX => "Xbox Series X",
+            Console::SeriesS => "Xbox Series S",
         }
     }
 }

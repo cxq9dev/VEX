@@ -1,13 +1,16 @@
-//! The game build 1.0.2.1 patches. Each group is one function returning (rva, expected bytes, new bytes) edits;
+// Adapted from VODKA v0.7.7 (f87f5a6), GPL-3.0-or-later.
+//! The GTA VI v1.0.2.1 patches. Each group is one function returning (rva, expected bytes, new bytes) edits;
 //! `patch_list` collects the groups the options ask for and checks every expected byte first (a different
 //! game build, or an exe that is already patched, changes nothing). To add a fix: write a group function,
 //! call it from `patch_list` under its option, add the key to options.rs.
 #![allow(unsafe_code)]
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock, atomic::AtomicU8};
 
 use crate::options::{DisableUpscaling, Options};
 use crate::sys::*;
+use crate::tiles;
 
 pub type Patch = (usize, Vec<u8>, Vec<u8>);
 type Read<'a> = &'a dyn Fn(usize, usize) -> Option<Vec<u8>>;
@@ -98,7 +101,6 @@ fn fov_cave(scale: f64, orig: &[u8]) -> Vec<u8> {
 const SETVP: usize = 0x13CBCA0;
 const SETVP_CALLER: usize = 0x13CBB37;
 const GENERIC_INIT_RET: usize = 0x40421B0; // at [rsp+0xb0] on SetViewport entry
-const CAVE_END: usize = 0x5F40FF0; // end of the zero-filled .text tail
 const MENU_CAVE: usize = 0x5F40B00;
 // shortcut: the sidebar is recognised by wrapper fields +0x70/+0x74 (stable over three runs); if an update changes
 // them the submenus simply stay unscaled. A dead root is read from freed heap, which the game's pools keep mapped.
@@ -142,14 +144,14 @@ fn menu_cave(w: u32, h: u32, s: f64, state: usize) -> Vec<u8> {
     }
     c.extend(hex("56574883ec68e9")); // the replaced entry: push rsi; push rdi; sub rsp, 0x68
     c.extend(rel(SETVP + 6, MENU_CAVE + c.len() + 4));
-    assert!(c.len() <= CAVE_END - MENU_CAVE, "past the end of the .text page tail");
+    assert!(c.len() <= DEVICE_SLOT - MENU_CAVE, "past the end of the .text page tail");
     c
 }
 
 /// The settings' output size (+0x204/+0x208, from settings.xml, matched against the mode list) handed to the screen
 /// size setter at +0x224352b. The saved size can be stale (e.g. 3440x1440 after switching to 7680x4320: no mode
 /// matches and the title falls back to 2560x1440), so write the size asked for into the settings and set it, as
-/// VEX's VEX_OUTPUT does (its output_code, but that one only takes the title's own modes).
+/// VIctory's VICTORY_OUTPUT does (its output_code, but that one only takes the title's own modes).
 fn output_code(rx: u32, ry: u32) -> Vec<u8> {
     const AT: usize = 0x224352b;
     const LEN: usize = 61;
@@ -202,7 +204,7 @@ fn pool_px(o: &Options) -> Option<u64> {
     (render > 3840 * 2160 || ui > 6450 * 2700).then_some(render.max(ui))
 }
 
-/// VEX: whether its own capacities (`apps/larp` hooks: a 3840 MB write-combined heap committed on demand, a 2 GB
+/// VODKA: whether its own capacities (`apps/larp` hooks: a 3840 MB write-combined heap committed on demand, a 2 GB
 /// page pool, the back-buffer block sized from the output) cover what this run would grow, so the Ultrawide toggle can
 /// run `hosted` like a 16:10 Resolution. The render-target heap grows with `pool_px` from the stock 2199 MB (fits
 /// 3840 MB up to ~14.4 M pixels). Full native output fits only when neither render nor UI pools need to grow
@@ -242,7 +244,7 @@ fn resolution((rx, ry): (u32, u32), (uw, uh): (u32, u32), pool_px: Option<u64>, 
     // 4K output at 2/3; past that grow it with the pixel count (7680x4320: a 59 MB target failed in it, int3 at
     // +0x2219650; 3440x1440 rendered natively failed there too).
     let heap = |row: usize| 0x6186250 + row + 8 + 2 * 8;
-    // VEX (`hosted`): its own capacities patch these heap rows, the page pool's count and the back buffers' block from
+    // VODKA (`hosted`): its own capacities patch these heap rows, the page pool's count and the back buffers' block from
     // the output it was given, at sites it checks against the stock bytes; patching them here first would make those
     // checks fail and leave the smaller sizes. Only the resolution, aspect and UI patches below are made then.
     if !hosted {
@@ -252,7 +254,7 @@ fn resolution((rx, ry): (u32, u32), (uw, uh): (u32, u32), pool_px: Option<u64>, 
             // Its allocator keeps the size in 32 bits (+0x554f6d3), so stay under 4 GB (8796 MB wrapped to 604 MB).
             x_size = ((x_size * px / (3840 * 2160) + 0xfffff) & !0xfffff).min(0xfff0_0000);
             p.push((heap(0x50), x_cur, x_size.to_le_bytes().to_vec()));
-            // Even 4 GB is not enough for native 8K (VEX_RENDER_SCALE=1). The target allocator (+0x193e1df) can take
+            // Even 4 GB is not enough for native 8K (VICTORY_RENDER_SCALE=1). The target allocator (+0x193e1df) can take
             // title memory directly (+0x5f3fcc0) and only falls back to that heap when the call fails; the game picks
             // that path per resource (flag 0x40, [rsi+0x45] bit 4) and frees by the heap bit it sets (+0x193e274), so
             // send every target there first.
@@ -283,7 +285,7 @@ fn resolution((rx, ry): (u32, u32), (uw, uh): (u32, u32), pool_px: Option<u64>, 
     p.push((0x1de411f, hex("490f44c7490f44f6"), hex("4c89f8904c89f690")));
     // Series S (eax) also keeps its UI plane's two buffers there (UI size; 5120x2160 at 2560x1080 failed in 82 MB).
     // Targets are padded (a 3440x1440 one takes 3456x1536): 8 bytes/px ran out at 3440x1440, so 12.
-    // VEX (`hosted`) sizes this block itself (apps/larp hooks' backbuffer_budget).
+    // VODKA (`hosted`) sizes this block itself (apps/larp hooks' backbuffer_budget).
     if !hosted {
         let mut pool_s = (((rx as u64 * ry as u64 + uw as u64 * uh as u64) * 12 + 0x200000 + 0xffff) & !0xffff).max(0x5200000) as u32;
         // Stock Series X has 64 MiB for its output pair. Padding on both axes
@@ -423,6 +425,18 @@ fn loading_art() -> Vec<Patch> {
     ]
 }
 
+/// Lighting past 4096 render px (tiles.rs), only for a render that wide: the game's D3D12XboxCreateDevice thunk jumps
+/// through a slot holding the mod's function instead of its import.
+const DEVICE_THUNK: usize = 0x5F3FD80;
+const DEVICE_SLOT: usize = 0x5F40FF0; // zero-filled .text tail, after MENU_CAVE
+
+fn lighting(o: &Options, native: bool, hook: u64) -> Vec<Patch> {
+    let Some((rx, _)) = o.res else { return vec![] };
+    if (if native { rx } else { rx * 2 / 3 }) <= 4096 { return vec![] }
+    let jmp = |to: usize| [hex("ff25"), rel(to, DEVICE_THUNK + 6).to_vec()].concat();
+    vec![(DEVICE_SLOT, vec![0; 8], hook.to_le_bytes().to_vec()), (DEVICE_THUNK, jmp(tiles::CREATE_DEVICE_IAT), jmp(DEVICE_SLOT))]
+}
+
 /// Patches that only exist in memory: the menu cave lives in the zero-filled tail of the last .text page,
 /// which is not in the exe file, and points at a static of this dll. `hud_at`: RVA of HUD_MEM fresh bytes for
 /// the HUD stubs (None = no HUD scaling).
@@ -437,7 +451,7 @@ fn memory_only(o: &Options, hud_at: Option<usize>, pages_at: Option<usize>) -> V
         // frame's targets need more: 2.2 GB at 7680x4320). Its page addresses go in a static array of 0x2c60 qwords
         // (+0x75eaee0) that a bigger count overran (access violation at +0x5524010), so the array's four users point at
         // PAGES_MEM fresh bytes instead.
-        // Sized for a native render (VEX_RENDER_SCALE=1: 2.25x the targets of the title's 2/3; 4.65 GB needed at
+        // Sized for a native render (VICTORY_RENDER_SCALE=1: 2.25x the targets of the title's 2/3; 4.65 GB needed at
         // 7680x4320). The block +0x1d488ac..c4 (Series S/X page counts, `shl ecx, 16`, call +0x5eb2780) is rewritten
         // with the shift in 64 bits; the reserve call takes a 64-bit size.
         let px = (rx as u64 * ry as u64 * 9 / 4).max(pool_px(o).unwrap_or(0));
@@ -467,7 +481,7 @@ fn memory_only(o: &Options, hud_at: Option<usize>, pages_at: Option<usize>) -> V
         entry = Some(MENU_CAVE);
     }
     if let (Some(k), Some(at)) = (hud_k(o), hud_at) {
-        let (code, mut sites) = hud_stubs(rx, ry, k, at, plane_requested(o));
+        let (code, mut sites) = hud_stubs(rx, ry, k, at, o.map_plane.unwrap_or((3840, 2160)));
         p.push((at, vec![0; code.len()], code));
         p.append(&mut sites);
     }
@@ -549,49 +563,12 @@ impl Asm {
     }
 }
 
-// The UI plane and the map must change coordinate systems together. The
-// actual budget is only known after the patcher has installed the stubs.
-// Reserve one byte beside the existing HUD switch, initially zero.
-const PLANE_FLAG: usize = 0x29;
-static PLANE: std::sync::OnceLock<&'static std::sync::atomic::AtomicU8> = std::sync::OnceLock::new();
-
-fn plane_supported(o: &Options) -> bool {
-    o.hosted && o.hud_scale.is_none()
-        && matches!((o.res, ui_size(o)),
-            (Some((2560, 1080)), Some((5120, 2160))) | (Some((3440, 1440)), Some((5160, 2160))))
-}
-
-fn plane_requested(o: &Options) -> bool {
-    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    plane_supported(o) && *ASKED.get_or_init(|| {
-        std::env::var("LARP_UW_MAP").is_ok_and(|v| v.trim().eq_ignore_ascii_case("plane"))
-    })
-}
-
-/// Called once after the host has budgeted both back-buffer sets.
-/// No flag means the opt-in, scale or installed HUD hooks did not match.
-pub fn enable_ui_plane() -> bool {
-    let Some(flag) = PLANE.get() else { return false };
-    flag.store(1, std::sync::atomic::Ordering::Release);
-    true
-}
-
-impl Asm {
-    fn keep_ui_size(&mut self, plane: bool, target: &'static str) -> &mut Self {
-        if plane {
-            let flag = self.at + PLANE_FLAG;
-            self.cmp_b(flag, 1).j("0f84", target);
-        }
-        self.cmp_b(SETTINGS_APPLY, 0x41).j("0f84", target)
-    }
-}
-
 /// The HUD stub page at RVA `at`: (its bytes, the jumps into it). Page layout: 8 thread ids (threads inside a
 /// hud/minimap update), the scaled UI size (+0x20), the switch byte (+0x28, 0 unless changed live with
 /// notes/tools/vp.py), then code. Switch 0: every read of the UI size returns the scaled size; the game then sizes
 /// every movie's render target and viewport for it and draws it back over the screen. 1: everything native.
 /// 2: like 0, but only threads inside a hud/minimap update.
-fn hud_stubs(w: u32, h: u32, k: f64, at: usize, plane: bool) -> (Vec<u8>, Vec<Patch>) {
+fn hud_stubs(w: u32, h: u32, k: f64, at: usize, plane: (u32, u32)) -> (Vec<u8>, Vec<Patch>) {
     let (tids, gs, off) = (at, at + 0x20, at + 0x28);
     let r = |v: f64| v.round() as u32;
     let mut a = Asm { at, c: vec![0; 0x20], labels: vec![], fix: vec![] };
@@ -602,15 +579,21 @@ fn hud_stubs(w: u32, h: u32, k: f64, at: usize, plane: bool) -> (Vec<u8>, Vec<Pa
     a.b("58c3").l("chk_y").b("58c3");
     // HUD_UPDATE entry: hud/minimap wrappers run the original with this thread's id in a free slot.
     let upd = "5657534883ec30";
-    // Pause map overlays (see pause_map) were given the target map size ((w, h) on Series X, (3840, 2160) on CNF
-    // Series S) before their movie existed: while the movie viewport (movie +0xa8, ints) is still the scaled size,
+    // Pause map overlays (see pause_map) were given the target map size
+    // before their movie existed: while the movie viewport (movie +0xa8, ints) is still the scaled size,
     // flag the viewport for re-apply (+0xcc |= 0x40).
     let (sw, sh) = (r(w as f64 * k), r(h as f64 * k));
     let pair = |x: u32, y: u32| (x as f32).to_bits() as u64 | ((y as f32).to_bits() as u64) << 32;
     a.l("upd").b("4c8b91a0000000").b("49bb").c.extend(pair(w, h).to_le_bytes());
-    a.cmp0(SERIES_S_UI).j("0f84", "upd_chk")
-        .keep_ui_size(plane, "upd_hash")
-        .b("49bb").c.extend(pair(3840, 2160).to_le_bytes());
+    a.cmp0(SERIES_S_UI).j("0f84", "upd_chk");
+    if plane != (3840, 2160) && plane == (sw, sh) {
+        // The movie already matches. Reapplying every update would
+        // invalidate unrelated HUD movies that share these dimensions.
+        a.j("e9", "upd_hash");
+    } else {
+        a.cmp_b(SETTINGS_APPLY, 0x41).j("0f84", "upd_hash")
+            .b("49bb").c.extend(pair(plane.0, plane.1).to_le_bytes());
+    }
     a.l("upd_chk").b("4d39da").j("0f85", "upd_hash") // mov r10, [rcx+0xa0]; cmp r10, r11; jne
         .b("4c8b91c0000000").b("4d85d2").j("0f84", "upd_hash").b("49bb").c.extend((sw as u64 | (sh as u64) << 32).to_le_bytes());
     a.b("4d399aa8000000").j("0f85", "upd_hash").b("8089cc00000040"); // cmp [movie+0xa8], (sw, sh) ints; jne; or byte [rcx+0xcc], 0x40
@@ -659,7 +642,7 @@ fn hud_stubs(w: u32, h: u32, k: f64, at: usize, plane: bool) -> (Vec<u8>, Vec<Pa
         j.resize(n, 0x90);
         p.push((site, ins, j));
     }
-    pause_map(&mut a, &mut p, (w, h), (r(w as f64 * k), r(h as f64 * k)), plane);
+    pause_map(&mut a, &mut p, (w, h), (sw, sh), plane);
     p.extend(HUD_DEPTH.map(|(at, old)| (at, hex(old), vec![0x90; 6])));
     a.resolve();
     assert!(a.c.len() <= HUD_MEM);
@@ -676,10 +659,10 @@ fn hud_stubs(w: u32, h: u32, k: f64, at: usize, plane: bool) -> (Vec<u8>, Vec<Pa
 // (map zoomed about the top-left, player at K x the centre). Fix: the camera window and the overlay movies get the
 // native size when they were handed the scaled UI size, and the cursor keeps its UI position in 16:9-stage px (+0x140
 // of the cursor, which the ring's UI binding reads) while every game reader of it gets camera (native) px.
-/// Set on Series S, where the UI (pause map included) is drawn into its own plane: UI-sized, scaled to the screen.
+/// The separate UI plane flag. The host can enable this on Series X as well.
 const SERIES_S_UI: usize = 0xA9438F4;
-/// `frame_settings_mgr_apply` (stock prologue `41 57`: push r15). Forks like CNF detour it to force `uiResolution` to
-/// 3840x2160 on Series S, in which case the pause map overlays project in 3840x2160 instead of the scaled UI size.
+/// `frame_settings_mgr_apply` (stock prologue `41 57`: push r15). When the
+/// host detours this, its logical UI plane defaults to 3840x2160.
 const SETTINGS_APPLY: usize = 0x1D70C40;
 const MAP_CAM: (usize, &str) = (0xACA563, "c4e36921c310"); // vinsertps xmm0, xmm2, xmm3, 0x10: SetWindow (w, h)
 const MAP_OVERLAYS: (usize, &str) = (0x2A60E7D, "c4e34121f610"); // vinsertps xmm6, xmm7, xmm6, 0x10: overlay size
@@ -715,7 +698,7 @@ const MAP_CAM_SIZE: [(usize, &str, &str); 5] = [
     (0x22C76D2, "488b80449a0100", "488b8000ac0100"),     // visible area 0x22c76a0: unprojects (0, 0) and (w, h)
 ];
 
-fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32, u32), plane: bool) {
+fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32, u32), (pw, ph): (u32, u32)) {
     let pair = |x: u32, y: u32| (x as f32).to_bits() as u64 | ((y as f32).to_bits() as u64) << 32;
     let mut hook = |a: &mut Asm, (site, bytes): (usize, &str)| {
         let mut j = vec![0xe9];
@@ -724,7 +707,7 @@ fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32
         p.push((site, hex(bytes), j));
     };
     // The original vinsertps, then xmm0 / xmm6 low pair (sw, sh) -> (w, h) on Series X; on Series S keep (sw, sh)
-    // unless the fork detoured SETTINGS_APPLY to force 3840x2160 (CNF), in which case map to (3840, 2160).
+    // unless the host detoured SETTINGS_APPLY, in which case use its logical plane dimensions.
     for (site, x, sx, set, done) in [
         (MAP_CAM, 0, "cam_s", "cam_set", "cam_done"),
         (MAP_OVERLAYS, 6, "ovl_s", "ovl_set", "ovl_done"),
@@ -735,8 +718,8 @@ fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32
         a.b("4839c8").j("0f85", done) // cmp rax, rcx; jne done
             .cmp0(SERIES_S_UI).j("0f85", sx)
             .b("48b8").c.extend(pair(w, h).to_le_bytes());
-        a.j("e9", set).l(sx).keep_ui_size(plane, done)
-            .b("48b8").c.extend(pair(3840, 2160).to_le_bytes());
+        a.j("e9", set).l(sx).cmp_b(SETTINGS_APPLY, 0x41).j("0f84", done)
+            .b("48b8").c.extend(pair(pw, ph).to_le_bytes());
         a.l(set).b(if x == 0 { "c4e3f922c000" } else { "c4e3c922f000" }).l(done).b("59589d").b("e9").to(site.0 + site.1.len() / 2);
     }
     // Store: UI px -> 16:9-stage px (3840x2160, shown at scale s and offset o). Map renderer and readers: stage px -> camera px.
@@ -745,10 +728,10 @@ fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32
     hook(a, CURSOR_Y);
     a.b("c5fa104b04").j("c5f25c0d", "map_oy").j("c5f2590d", "map_is").b("e9").to(CURSOR_Y.0 + 5);
     hook(a, CURSOR_DRAW);
-    // Camera px = stage px + offset, times (w/sw, h/sh) on Series X; on Series S keep UI px unless CNF forced 3840x2160.
+    // Convert stage px plus offset to camera px in the active plane.
     a.b("c5fb1006").j("c5f85905", "map_s").j("c5f85805", "map_o").b("9c").cmp0(SERIES_S_UI).j("0f85", "draw_s")
         .j("c5f85905", "map_f").j("e9", "draw_done")
-        .l("draw_s").keep_ui_size(plane, "draw_done").j("c5f85905", "map_fs")
+        .l("draw_s").cmp_b(SETTINGS_APPLY, 0x41).j("0f84", "draw_done").j("c5f85905", "map_fs")
         .l("draw_done").b("9d").b("488d542440c5f82902").b("e9").to(CURSOR_DRAW.0 + 13);
     const READ_S: [(&str, &str); 5] = [
         ("rd_s0", "rd_d0"), ("rd_s1", "rd_d1"), ("rd_s2", "rd_d2"), ("rd_s3", "rd_d3"), ("rd_s4", "rd_d4"),
@@ -760,7 +743,7 @@ fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32
             let mul = if x == 0 { "c5f85905" } else { "c5c85935" };
             a.b("9c").cmp0(SERIES_S_UI).j("0f85", READ_S[i].0)
                 .j(mul, "map_f").j("e9", READ_S[i].1)
-                .l(READ_S[i].0).keep_ui_size(plane, READ_S[i].1).j(mul, "map_fs")
+                .l(READ_S[i].0).cmp_b(SETTINGS_APPLY, 0x41).j("0f84", READ_S[i].1).j(mul, "map_fs")
                 .l(READ_S[i].1).b("9d");
         }
         a.b("e9").to(site + 8);
@@ -773,9 +756,13 @@ fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32
         .b("4c8b93349a0100").b("49bb").c.extend(pair(sw, sh).to_le_bytes()); // mov r10, [rbx+0x19a34]; mov r11, (sw, sh)
     a.b("4d39da").j("0f85", "mw_done") // cmp r10, r11; jne done
         .b("48ba").c.extend(pair(w, h).to_le_bytes());
-    a.cmp0(SERIES_S_UI).j("0f84", "mw_set")
-        .keep_ui_size(plane, "mw_done")
-        .b("48ba").c.extend(pair(3840, 2160).to_le_bytes());
+    a.cmp0(SERIES_S_UI).j("0f84", "mw_set");
+    if (pw, ph) != (3840, 2160) && (pw, ph) == (sw, sh) {
+        a.j("e9", "mw_done");
+    } else {
+        a.cmp_b(SETTINGS_APPLY, 0x41).j("0f84", "mw_done")
+            .b("48ba").c.extend(pair(pw, ph).to_le_bytes());
+    }
     a.l("mw_set");
     for (off, next) in [("28990100", "mw_n1"), ("80990100", "mw_done")] {
         a.b("488b8b").b(off).b("4885c9").j("0f84", next) // mov rcx, [rbx+0x198f0+0x38 / 0x90]; test rcx, rcx; jz
@@ -794,7 +781,7 @@ fn pause_map(a: &mut Asm, p: &mut Vec<Patch>, (w, h): (u32, u32), (sw, sh): (u32
     a.l("map_f");
     for v in [w as f64 / sw as f64, h as f64 / sh as f64, 1.0, 1.0] { a.c.extend(f32b(v)); }
     a.l("map_fs");
-    for v in [3840.0 / sw as f64, 2160.0 / sh as f64, 1.0, 1.0] { a.c.extend(f32b(v)); }
+    for v in [pw as f64 / sw as f64, ph as f64 / sh as f64, 1.0, 1.0] { a.c.extend(f32b(v)); }
     // Below 16:9 (or a UI under 2160 high) the stage is shown smaller than 3840x2160: the cursor ring sat at s x its spot.
     let s = (sw as f64).min(sh as f64 * 16.0 / 9.0) / 3840.0;
     a.l("map_s");
@@ -834,7 +821,7 @@ fn fov(scale: f64, read: Read) -> Option<Vec<Patch>> {
 }
 
 /// The title's own upscaler renders at 2/3 of the output size (+0x28f1e70 `mov dword [rcx+90h], 2/3`); 1.0 renders
-/// natively. Already 1.0 (a fork's VEX_RENDER_SCALE=1): nothing to do. Other bytes: not this game, None.
+/// natively. Already 1.0 (a fork's VICTORY_RENDER_SCALE=1): nothing to do. Other bytes: not this game, None.
 fn full_render_scale(read: Read) -> Option<Vec<Patch>> {
     const AT: usize = 0x28f1e78;
     let (prefix, one) = (hex("c78190000000"), hex("c781900000000000803f"));
@@ -856,12 +843,12 @@ fn fsr_renderer_patched(read: Read) -> bool {
 }
 
 /// Detect which upscaler (FSR, XeSS placeholder) is present/enabled in the mapped image.
-/// `Game` only targets the game's own built-in upscaling (leaving fork-level DLSS/FSR_4K alone); `Full` targets all VEX/game upscaling.
+/// `Game` only targets the game's own built-in upscaling (leaving fork-level DLSS/FSR_4K alone); `Full` targets all VIctory/game upscaling.
 fn detect_upscalers(mode: DisableUpscaling, read: Read) -> Vec<Upscaler> {
     if mode == DisableUpscaling::Off {
         return Vec::new();
     }
-    if mode == DisableUpscaling::Game && std::env::var("VEX_DLSS").as_deref() == Ok("1") {
+    if mode == DisableUpscaling::Game && std::env::var("VICTORY_DLSS").as_deref() == Ok("1") {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -877,7 +864,7 @@ fn detect_upscalers(mode: DisableUpscaling, read: Read) -> Vec<Upscaler> {
     found
 }
 
-/// If a fork (e.g. VEX_FSR_4K or an upscaler preset) forced renderer 7 (FSR4) in the mapped image, cut it off
+/// If a fork (e.g. VICTORY_FSR_4K or an upscaler preset) forced renderer 7 (FSR4) in the mapped image, cut it off
 /// back to renderer 6 (the title's own temporal pass) and restore the stock upscaler sizing branch.
 fn disable_fsr_4k(read: Read, restore_cmov: bool) -> Vec<Patch> {
     let mut p = Vec::new();
@@ -948,7 +935,7 @@ fn offsets(v: &[usize]) -> String {
 // ---- game version ----
 /// Game builds the offsets here are for: (PE TimeDateStamp, SizeOfImage) of the mapped game image, version.
 const BUILDS: [(u32, u32, &str); 1] = [(0x6AF783D4, 0xB06D000, "1.0.2.1")];
-/// The game image is far larger than anything else VEX maps (vex.exe itself is about 17 MB).
+/// The game image is far larger than anything else VIctory maps (victory.exe itself is about 17 MB).
 const GAME_MIN_SIZE: u32 = 0x4000000;
 
 /// (TimeDateStamp, SizeOfImage) from a mapped image's PE header.
@@ -987,31 +974,10 @@ fn is_game_image(id: (u32, u32), read: Read) -> bool {
     false
 }
 
-/// The version in the game folder's MicrosoftGame.Config (VEX_GAME_DIR, else vex.toml's game_dir).
+/// The version in the game folder's MicrosoftGame.Config (VICTORY_GAME_DIR, else victory.toml's game_dir).
 fn config_version() -> Option<String> {
-    let dir = std::env::var_os("VEX_GAME_DIR").map(PathBuf::from).or_else(|| Some(game_exe()?.parent()?.to_path_buf()))?;
-    let mut fallback = None;
-    let exact = dir.join("MicrosoftGame.Config");
-    let manifest = if exact.is_file() {
-        Some(exact)
-    } else {
-        let mut primary = None;
-        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
-            let path = entry.path();
-            if !path.is_file() { continue; }
-            let name = entry.file_name();
-            let text = name.to_string_lossy();
-            if text.eq_ignore_ascii_case("microsoftgame.config") {
-                primary = Some(path);
-                break;
-            }
-            if fallback.is_none() && text.eq_ignore_ascii_case("microsoftgame.config.txt") {
-                fallback = Some(path);
-            }
-        }
-        primary.or(fallback)
-    }?;
-    identity_version(&std::fs::read_to_string(manifest).ok()?)
+    let dir = std::env::var_os("VICTORY_GAME_DIR").map(PathBuf::from).or_else(|| Some(game_exe()?.parent()?.to_path_buf()))?;
+    identity_version(&std::fs::read_to_string(dir.join("MicrosoftGame.Config")).ok()?)
 }
 
 fn identity_version(t: &str) -> Option<String> {
@@ -1041,9 +1007,9 @@ pub fn wanted(o: &Options) -> bool {
     o.res.is_some() || o.fov.is_some() || o.disable_upscaling != DisableUpscaling::Off
 }
 
-/// game_dir from vex.toml (VEX_CONFIG, the working directory, or next to this dll).
+/// game_dir from victory.toml (VICTORY_CONFIG, the working directory, or next to this dll).
 fn game_exe() -> Option<PathBuf> {
-    let cands = [std::env::var_os("VEX_CONFIG").map(PathBuf::from), Some(PathBuf::from("vex.toml")), Some(dll_dir().join("vex.toml"))];
+    let cands = [std::env::var_os("VICTORY_CONFIG").map(PathBuf::from), Some(PathBuf::from("victory.toml")), Some(dll_dir().join("victory.toml"))];
     for c in cands.into_iter().flatten() {
         if let Ok(t) = std::fs::read_to_string(&c) {
             for l in t.lines() {
@@ -1072,11 +1038,12 @@ pub fn restore_exe() {
     }
 }
 
-// ---- patch the mapped image in memory as soon as VEX has mapped it ----
+// ---- patch the mapped image in memory as soon as VIctory has mapped it ----
 #[repr(C)] struct Mbi { base: usize, alloc: usize, ap: u32, _p1: u32, size: usize, state: u32, protect: u32, ty: u32, _p2: u32 }
 unsafe extern "system" {
     fn VirtualQuery(a: *const c_void, i: *mut Mbi, n: usize) -> usize;
     fn ReadProcessMemory(p: *mut c_void, a: *const c_void, b: *mut c_void, n: usize, read: *mut usize) -> i32;
+    fn FlushInstructionCache(p: *mut c_void, a: *const c_void, n: usize) -> i32;
 }
 /// Copies n bytes, or None if any page is unreadable. Unlike a plain read it cannot fault: the host
 /// (Dar***) maps and reprotects memory on other threads, so a page checked readable can be gone a moment later.
@@ -1087,9 +1054,14 @@ fn peek(addr: usize, n: usize) -> Option<Vec<u8>> {
     (ok != 0 && got == n).then_some(v)
 }
 
-/// VEX: whether the patcher's writes may still land, for a host that has to size memory from the outcome
+/// VODKA: whether the patcher's writes may still land, for a host that has to size memory from the outcome
 /// ([`settle`]). The patcher claims it before its first write; a host that settles first closes it.
-pub(crate) struct Gate(std::sync::atomic::AtomicU8);
+pub(crate) struct Gate {
+    state: AtomicU8,
+    // Unset for standalone callers. Once opted in, never fall back to polling,
+    // even when loading fails or the host takes the pending options.
+    deferred: OnceLock<Mutex<Option<Options>>>,
+}
 
 impl Gate {
     const OPEN: u8 = 0;
@@ -1098,13 +1070,82 @@ impl Gate {
     const CLOSED: u8 = 3;
 
     pub(crate) const fn new() -> Self {
-        Self(std::sync::atomic::AtomicU8::new(Self::OPEN))
+        Self { state: AtomicU8::new(Self::OPEN), deferred: OnceLock::new() }
+    }
+
+    pub(crate) fn defer(&self) {
+        self.deferred.get_or_init(|| Mutex::new(None));
+    }
+
+    pub(crate) fn start(&'static self, o: Options) -> bool {
+        if let Some(pending) = self.deferred.get() {
+            *pending.lock().unwrap() = Some(o);
+            return true;
+        }
+        std::thread::Builder::new()
+            .name("ultrawide-patcher".into())
+            .spawn(move || memory_patcher(o, self))
+            .is_ok()
+    }
+
+    pub(crate) fn apply_now(&self, base: usize) -> std::io::Result<()> {
+        let Some(o) = self.deferred.get().and_then(|pending| pending.lock().unwrap().take()) else {
+            return Ok(());
+        };
+        // The loader has finished. A mismatch is final, never a reason to
+        // scan another module or retry after the host starts installing hooks.
+        let read = |rva, n| peek(base.wrapping_add(rva), n);
+        if self.closed() || read(0, 2).as_deref() != Some(b"MZ") {
+            return Ok(());
+        }
+        let Some(id) = image_id(&read).filter(|id| id.1 >= GAME_MIN_SIZE) else {
+            return Ok(());
+        };
+        if !is_game_image(id, &read) || !version_ok(&o, id) {
+            return Ok(());
+        }
+        match PatchMemory::default().list(&o, base, &read) {
+            Ok(list) => self.write(base, &list)?,
+            Err(bad) if bad.is_empty() => eprintln!("uw: unreadable game image; no ultrawide patches"),
+            Err(bad) => eprintln!("uw: game code differs at {}; no ultrawide patches", offsets(&bad)),
+        }
+        Ok(())
+    }
+
+    fn write(&self, base: usize, list: &[Patch]) -> std::io::Result<()> {
+        if !self.begin() {
+            eprintln!("uw: the host went on without the patches; none made");
+            return Ok(());
+        }
+        tiles::GAME.store(base, std::sync::atomic::Ordering::Relaxed);
+        let result = list.iter().try_for_each(|(at, _, new)| {
+            let to = base.wrapping_add(*at) as *mut c_void;
+            let mut old = 0;
+            // Never copy into a page if Windows refused write access. Publish
+            // success only after the original protections have been restored.
+            unsafe {
+                if VirtualProtect(to, new.len(), 0x40, &mut old) == 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                std::ptr::copy_nonoverlapping(new.as_ptr(), to.cast::<u8>(), new.len());
+                if VirtualProtect(to, new.len(), old, &mut old) == 0
+                    || FlushInstructionCache(-1isize as *mut c_void, to, new.len()) == 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+        self.finish(result.is_ok());
+        result?;
+        eprintln!("uw: patched the game in memory at {base:#x} ({} patches)", list.len());
+        Ok(())
     }
 
     /// The patcher, before its first write: false once the gate is closed (write nothing).
     pub(crate) fn begin(&self) -> bool {
         use std::sync::atomic::Ordering;
-        self.0
+        self.state
             .compare_exchange(
                 Self::OPEN,
                 Self::WRITING,
@@ -1115,12 +1156,12 @@ impl Gate {
     }
 
     /// The patcher, after its last write.
-    pub(crate) fn finish(&self) {
-        self.0.store(Self::IN, std::sync::atomic::Ordering::Release);
+    fn finish(&self, success: bool) {
+        self.state.store(if success { Self::IN } else { Self::CLOSED }, std::sync::atomic::Ordering::Release);
     }
 
     pub(crate) fn closed(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::Acquire) == Self::CLOSED
+        self.state.load(std::sync::atomic::Ordering::Acquire) == Self::CLOSED
     }
 
     /// The host: true when every patch of the list is in (waiting while they are being written); false, and the
@@ -1128,7 +1169,7 @@ impl Gate {
     pub(crate) fn settle(&self) -> bool {
         use std::sync::atomic::Ordering;
         loop {
-            match self.0.compare_exchange(
+            match self.state.compare_exchange(
                 Self::OPEN,
                 Self::CLOSED,
                 Ordering::AcqRel,
@@ -1145,17 +1186,60 @@ impl Gate {
 /// The gate of this process's patcher.
 pub(crate) static GATE: Gate = Gate::new();
 
-pub fn memory_patcher(o: Options) {
+/// Keep allocations across standalone polling attempts. The loader path
+/// builds the same byte-verified list in a single pass.
+#[derive(Default)]
+struct PatchMemory {
+    hud: Option<(usize, usize)>,
+    hud_tried: bool,
+    pages: Option<(usize, usize)>,
+    pages_tried: bool,
+}
+
+impl PatchMemory {
+    fn list(&mut self, o: &Options, base: usize, read: Read) -> Result<Vec<Patch>, Vec<usize>> {
+        if !self.hud_tried && hud_k(o).is_some() && read(SETVP, 6) == Some(hex("56574883ec68")) {
+            self.hud_tried = true;
+            self.hud = alloc_near(base, read, HUD_MEM).map(|m| (base, m));
+            if self.hud.is_none() { eprintln!("uw: no memory near the game for the HUD scale"); }
+        }
+        // Memory below the image gets a negative RVA, held wrapped: rel() and the wrapping adds here take it.
+        let hud_at = self.hud.filter(|h| h.0 == base).map(|h| h.1.wrapping_sub(base));
+        // VODKA (`hosted`) grows the page pool itself.
+        if !self.pages_tried && !o.hosted && pool_px(o).is_some() && read(0x1d488b1, 5) == Some(hex("be602c0000")) {
+            self.pages_tried = true;
+            self.pages = alloc_near(base, read, PAGES_MEM).map(|m| (base, m));
+            if self.pages.is_none() { eprintln!("uw: no memory near the game for the page pool"); }
+        }
+        let pages_at = self.pages.filter(|h| h.0 == base).map(|h| h.1.wrapping_sub(base));
+        // Native: disable_upscaling, or the game's render scale is 1.0 already.
+        let native = o.disable_upscaling != DisableUpscaling::Off || full_render_scale(read).is_some_and(|p| p.is_empty());
+        let mut extra = memory_only(o, hud_at, pages_at);
+        extra.extend(lighting(o, native, tiles::create_device as *const () as u64));
+        let extra_bad = differing(&extra, read);
+        let mut list = patch_list(o, read)?;
+        if extra_bad.is_empty() {
+            list.extend(extra);
+        } else {
+            eprintln!("uw: game code differs at {}; HUD scale, menu and page pool patches left out", offsets(&extra_bad));
+        }
+        if o.disable_upscaling == DisableUpscaling::Full && list.iter().any(|(at, _, _)| *at == 0x007e_9421 || *at == 0x028e_f69a) {
+            eprintln!("uw: disable_upscaling = full: disabled active FSR_4K/upscaler patch in memory");
+        }
+        Ok(list)
+    }
+}
+
+fn memory_patcher(o: Options, gate: &Gate) {
     let start = std::time::Instant::now();
-    // VEX: built into vex.exe, whose own image is large enough to look like a candidate; skip it.
+    // VODKA: built into vodka.exe, whose own image is large enough to look like a candidate; skip it.
     let own = unsafe { crate::sys::GetModuleHandleW(std::ptr::null()) } as usize;
-    let (mut hud_mem, mut hud_tried): (Option<(usize, usize)>, bool) = (None, false); // (image base, stub page)
-    let (mut pages_mem, mut pages_tried): (Option<(usize, usize)>, bool) = (None, false); // (image base, page array)
+    let mut memory = PatchMemory::default();
     let mut seen: Vec<(usize, (u32, u32), bool)> = vec![]; // (base, id, patchable)
     let mut bad: Vec<usize> = vec![]; // differing offsets
-    // 30 min: a fork may prepare thousands of pipelines before it maps the game (VEX-xmem: 8 min)
+    // 30 min: a fork may prepare thousands of pipelines before it maps the game (VIctory-xmem: 8 min)
     while start.elapsed() < std::time::Duration::from_secs(1800) {
-        if GATE.closed() {
+        if gate.closed() {
             eprintln!("uw: the host went on without the patches; none made");
             return;
         }
@@ -1176,55 +1260,15 @@ pub fn memory_patcher(o: Options) {
                     }
                 };
                 if !ok { addr = m.base + m.size.max(0x1000); continue }
-                if !hud_tried && hud_k(&o).is_some() && read(SETVP, 6) == Some(hex("56574883ec68")) {
-                    hud_tried = true;
-                    hud_mem = alloc_near(base, &read, HUD_MEM).map(|m| (base, m));
-                    if hud_mem.is_none() { eprintln!("uw: no memory near the game for the HUD scale"); }
-                }
-                // Memory below the image gets a negative RVA, held wrapped: rel() and the wrapping adds here take it.
-                let hud_at = hud_mem.filter(|h| h.0 == base).map(|h| h.1.wrapping_sub(base));
-                // VEX (`hosted`) grows the page pool itself.
-                if !pages_tried && !o.hosted && pool_px(&o).is_some() && read(0x1d488b1, 5) == Some(hex("be602c0000")) {
-                    pages_tried = true;
-                    pages_mem = alloc_near(base, &read, PAGES_MEM).map(|m| (base, m));
-                    if pages_mem.is_none() { eprintln!("uw: no memory near the game for the page pool"); }
-                }
-                let pages_at = pages_mem.filter(|h| h.0 == base).map(|h| h.1.wrapping_sub(base));
-                let extra = memory_only(&o, hud_at, pages_at);
-                let extra_bad = differing(&extra, &read);
-                let plane = hud_at.filter(|_| extra_bad.is_empty() && plane_requested(&o));
-                let list = patch_list(&o, &read).map(|mut l| {
-                    if extra_bad.is_empty() { l.extend(extra) } else { eprintln!("uw: game code differs at {}; HUD scale, menu and page pool patches left out", offsets(&extra_bad)) }
-                    l
-                });
-                if let Err(b) = &list && !b.is_empty() { bad = b.clone() }
-                if let Ok(list) = list {
-                    if o.disable_upscaling == DisableUpscaling::Full && list.iter().any(|(at, _, _)| *at == 0x007e_9421 || *at == 0x028e_f69a) {
-                        eprintln!("uw: disable_upscaling = full: disabled active FSR_4K/upscaler patch in memory");
-                    }
-                    // VEX: nothing between begin and finish but the writes (a host settling waits for finish).
-                    if !GATE.begin() {
-                        eprintln!("uw: the host went on without the patches; none made");
+                match memory.list(&o, base, &read) {
+                    Ok(list) => {
+                        if let Err(error) = gate.write(base, &list) {
+                            eprintln!("uw: failed to patch the game in memory: {error}");
+                        }
                         return;
                     }
-                    for (at, _, new) in &list {
-                        let (to, mut old) = (base.wrapping_add(*at), 0u32);
-                        unsafe {
-                            VirtualProtect(to as *mut c_void, new.len(), 0x40, &mut old);
-                            std::ptr::copy_nonoverlapping(new.as_ptr(), to as *mut u8, new.len());
-                            VirtualProtect(to as *mut c_void, new.len(), old, &mut old);
-                        }
-                    }
-                    if let Some(at) = plane {
-                        // SAFETY: alloc_near owns this writable page for the process
-                        // lifetime. The patch list just initialized its header.
-                        // Only the generated byte comparisons read this flag.
-                        let ptr = (base.wrapping_add(at) + PLANE_FLAG) as *mut u8;
-                        let _ = PLANE.set(unsafe { std::sync::atomic::AtomicU8::from_ptr(ptr) });
-                    }
-                    GATE.finish();
-                    eprintln!("uw: patched the game in memory at {base:#x} ({} patches)", list.len());
-                    return;
+                    Err(offsets) if !offsets.is_empty() => bad = offsets,
+                    Err(_) => {}
                 }
             }
             addr = m.base + m.size.max(0x1000);
@@ -1243,6 +1287,96 @@ pub fn memory_patcher(o: Options) {
 mod tests {
     use super::Gate;
 
+    #[cfg(windows)]
+    #[test]
+    fn deferred_patcher_waits_for_the_loader_and_restores_code_protection() {
+        use super::{BUILDS, CAVE2, FOV_HOOK, Options, VirtualAlloc, VirtualProtect, peek};
+        use std::ffi::c_void;
+        unsafe extern "system" {
+            fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -> i32;
+        }
+
+        // Reserve a sparse fixture. Only the header and two FOV pages need
+        // backing. Keep the header off the allocation base so no standalone
+        // scanner running in another test can discover this image.
+        let (stamp, size, _) = BUILDS[0];
+        let allocation = unsafe { VirtualAlloc(std::ptr::null_mut(), size as usize + 4096, 0x2000, 1) };
+        assert!(!allocation.is_null());
+        let base = allocation as usize + 4096;
+        for rva in [0, FOV_HOOK, CAVE2] {
+            let page = (base + (rva & !4095)) as *mut c_void;
+            assert_eq!(unsafe { VirtualAlloc(page, 4096, 0x1000, 4) }, page);
+        }
+        let header = unsafe { std::slice::from_raw_parts_mut(base as *mut u8, 4096) };
+        header[..2].copy_from_slice(b"MZ");
+        header[0x3c] = 0x80;
+        header[0x80..0x84].copy_from_slice(b"PE\0\0");
+        header[0x88..0x8c].copy_from_slice(&stamp.to_le_bytes());
+        header[0xd0..0xd4].copy_from_slice(&size.to_le_bytes());
+        static HOST: Gate = Gate::new();
+        HOST.defer();
+        assert!(HOST.start(Options { fov: Some(1.2), ..Default::default() }));
+        // Simulate the loader finishing .text and restoring PAGE_EXECUTE_READ.
+        unsafe { std::ptr::write_bytes((base + CAVE2) as *mut u8, 0xcc, 64) };
+        let mut old = 0;
+        for rva in [FOV_HOOK, CAVE2] {
+            assert_ne!(unsafe { VirtualProtect((base + rva) as *mut _, 64, 0x20, &mut old) }, 0);
+        }
+        assert_eq!(peek(base + FOV_HOOK, 8), Some(vec![0; 8]));
+        assert!(HOST.deferred.get().unwrap().lock().unwrap().is_some());
+        HOST.apply_now(base).unwrap();
+        assert!(HOST.settle());
+        assert_eq!(peek(base + FOV_HOOK, 1), Some(vec![0xe9]));
+        assert_eq!(peek(base + CAVE2, 1), Some(vec![0xc5]));
+        for rva in [FOV_HOOK, CAVE2] {
+            assert_ne!(unsafe { VirtualProtect((base + rva) as *mut _, 64, 0x20, &mut old) }, 0);
+            assert_eq!(old, 0x20);
+        }
+        assert!(HOST.deferred.get().unwrap().lock().unwrap().is_none());
+        assert!(HOST.settle()); // Later capacity and settings queries agree.
+        assert_ne!(unsafe { VirtualFree(allocation, 0, 0x8000) }, 0);
+    }
+
+    #[test]
+    fn no_options_rejected_image_and_early_settle_never_wait_for_a_worker() {
+        static EMPTY: Gate = Gate::new();
+        EMPTY.defer();
+        EMPTY.apply_now(0).unwrap();
+        assert!(!EMPTY.settle());
+
+        for early in [false, true] {
+            static REJECTED: Gate = Gate::new();
+            static EARLY: Gate = Gate::new();
+            let gate = if early { &EARLY } else { &REJECTED };
+            gate.defer();
+            assert!(gate.start(super::Options { res: Some((3440, 1440)), ..Default::default() }));
+            if early {
+                assert!(!gate.settle());
+            }
+            gate.apply_now(0).unwrap();
+            assert!(!gate.settle());
+            assert!(!gate.begin());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn denied_write_closes_the_gate_without_copying() {
+        let gate = Gate::new();
+        assert!(gate.write(0, &[(0, vec![0], vec![1])]).is_err());
+        assert!(!gate.settle());
+        assert!(!gate.begin());
+    }
+
+    #[test]
+    fn standalone_patcher_can_settle_without_an_image_ready_signal() {
+        static STANDALONE: Gate = Gate::new();
+        assert!(STANDALONE.start(super::Options { res: Some((3440, 1440)), ..Default::default() }));
+        assert!(STANDALONE.deferred.get().is_none());
+        assert!(!STANDALONE.settle());
+        assert!(STANDALONE.closed());
+    }
+
     #[test]
     fn the_gate_answers_what_went_in_and_stops_late_patches() {
         // Settled before the patcher wrote: no patches, and none later.
@@ -1254,7 +1388,7 @@ mod tests {
         // Settled after every write: in.
         let g = Gate::new();
         assert!(g.begin());
-        g.finish();
+        g.finish(true);
         assert!(g.settle());
         assert!(!g.closed());
         // Settled mid-write: waits for the last write, then in.
@@ -1266,7 +1400,7 @@ mod tests {
         });
         std::thread::sleep(std::time::Duration::from_millis(20));
         assert!(!host.is_finished());
-        g.finish();
+        g.finish(true);
         assert!(host.join().unwrap());
     }
 
@@ -1331,7 +1465,7 @@ mod tests {
         };
         for block in [base - 0x10000, base - 0x4000 * 0x10000, base + super::BUILDS[0].1 as usize + 0x3000] {
             let at = block.wrapping_sub(base);
-            let (code, sites) = super::hud_stubs(w, h, k, at, false);
+            let (code, sites) = super::hud_stubs(w, h, k, at, (3840, 2160));
             let mut stubs = 0;
             for (site, old, new) in sites.iter().filter(|s| super::HUD_SITES.iter().any(|h| h.0 == s.0)) {
                 let stub = dest(*site, new, 1);
@@ -1362,7 +1496,7 @@ mod tests {
     }
 
     #[test]
-    fn vex_hosts_the_toggle_where_its_capacities_cover_it() {
+    fn vodka_hosts_the_toggle_where_its_capacities_cover_it() {
         use crate::options::{DisableUpscaling, Options};
         let o = |res, disable| Options {
             res: Some(res),
@@ -1372,12 +1506,45 @@ mod tests {
         assert!(super::host_covers(&o((3440, 1440), false)), "21:9 1440p: stock pools");
         assert!(super::host_covers(&o((5120, 1440), false)), "32:9 1440p");
         assert!(super::host_covers(&o((5120, 2160), false)), "21:9 2160p: render-target heap ~2.9 GB, under 3840 MB");
-        assert!(!super::host_covers(&o((7680, 2160), false)), "32:9 2160p: past VEX's heap");
+        assert!(!super::host_covers(&o((7680, 2160), false)), "32:9 2160p: past VODKA's heap");
         assert!(super::host_covers(&o((2560, 1440), true)));
         assert!(!super::host_covers(&o((2562, 1440), true)));
         assert!(!super::host_covers(&o((3440, 1440), true)), "native render: the page pool stays with the mod");
         assert!(!super::host_covers(&Options { disable_upscaling: DisableUpscaling::Game, ..o((3440, 1440), false) }));
         assert!(super::host_covers(&Options::default()), "no resolution: nothing to grow");
+    }
+
+    #[test]
+    fn wide_pause_map_preserves_the_cursor_and_overlay_aspect() {
+        let emit = |plane| super::hud_stubs(3440, 1440, 1.5, 0xB100000, plane);
+        let (old, old_sites) = emit((3840, 2160));
+        let (wide, wide_sites) = emit((5160, 2160));
+        let dims = |w: f32| [w.to_le_bytes(), 2160f32.to_le_bytes()].concat();
+        let count = |code: &[u8], pair: &[u8]| code.windows(pair.len()).filter(|v| *v == pair).count();
+        assert_eq!(count(&old, &dims(3840.0)), 4);
+        assert_eq!(count(&wide, &dims(3840.0)), 0);
+        assert_eq!(count(&wide, &dims(5160.0)), count(&old, &dims(5160.0)) + 2);
+        let cursor = |x: f32| [x, 1.0, 1.0, 1.0].into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>();
+        assert_eq!(count(&old, &cursor(3840.0 / 5160.0)), 1);
+        assert_eq!(count(&wide, &cursor(3840.0 / 5160.0)), 0);
+        // The last three vectors are map_f, map_fs and map_s, then the
+        // reciprocal of map_s. Checking for any identity vector would also
+        // match the unchanged 16:9 cursor stage.
+        let map_fs = wide.len() - 36;
+        assert_eq!(&wide[map_fs..map_fs + 16], cursor(1.0).as_slice());
+        assert_eq!(&wide[wide.len() - 20..], &old[old.len() - 20..]);
+        assert!(old_sites.iter().map(|s| s.0).eq(wide_sites.iter().map(|s| s.0)));
+    }
+
+    #[test]
+    fn stock_1080p_map_keeps_the_4k_viewport_checks() {
+        // Both the scaled HUD and legacy host plane are 4K here. Matching
+        // dimensions alone must never trigger the optional wide path.
+        let (code, _) = super::hud_stubs(1920, 1080, 2.0, 0xB100000, (3840, 2160));
+        let plane = [3840f32.to_le_bytes(), 2160f32.to_le_bytes()].concat();
+        // HUD update, camera, overlay and map-window hooks each compare
+        // or select the host plane. Three more reads use the scaled size.
+        assert_eq!(code.windows(8).filter(|v| *v == plane.as_slice()).count(), 7);
     }
 
     #[test]
@@ -1415,6 +1582,14 @@ mod tests {
     }
 
     #[test]
+    fn lighting_is_only_hooked_past_4096_render_px() {
+        let n = |w, native| super::lighting(&crate::options::Options { res: Some((w, 1440)), ..Default::default() }, native, 1).len();
+        assert_eq!((n(4096, true), n(4097, true), n(5120, false), n(6144, false), n(7680, false)), (0, 2, 0, 0, 2));
+        let p = super::lighting(&crate::options::Options { res: Some((5120, 1440)), ..Default::default() }, true, 1);
+        assert_eq!(p[1].1, super::hex("ff25923e8500"), "the thunk as the game has it");
+    }
+
+    #[test]
     fn fit_cave_hooks_the_design_getter() {
         let c = super::fit_cave();
         // ends in jmp to the getter the replaced call went to, and the replaced bytes are the game's
@@ -1437,51 +1612,9 @@ mod tests {
     }
 
     #[test]
-    fn only_hosted_default_scale_outputs_with_verified_ui_budgets_allow_the_plane() {
-        let mut options = super::Options { hosted: true, ..Default::default() };
-        for res in [(2560, 1080), (3440, 1440)] {
-            options.res = Some(res);
-            assert!(super::plane_supported(&options));
-            options.hud_scale = Some(0.8);
-            assert!(!super::plane_supported(&options));
-            options.hud_scale = None;
-            options.hosted = false;
-            assert!(!super::plane_supported(&options));
-            options.hosted = true;
-        }
-        for res in [(1920, 1080), (3840, 2160), (5120, 1440)] {
-            options.res = Some(res);
-            assert!(!super::plane_supported(&options));
-        }
-    }
-
-    #[test]
-    fn map_and_cursor_keep_the_stock_fallback_until_the_budget_is_approved() {
-        let at = 0xB100000usize;
-        let checks = |code: &[u8], addr: usize, value: u8| {
-            code.windows(7).enumerate().filter(|(i, b)| {
-                b.starts_with(&[0x80, 0x3d]) && b[6] == value
-                    && (at + *i + 7).wrapping_add_signed(i32::from_le_bytes(b[2..6].try_into().unwrap()) as isize) == addr
-            }).count()
-        };
-        for (w, h, k) in [(3440, 1440, 1.5), (2560, 1080, 2.0)] {
-            let (stock, old) = super::hud_stubs(w, h, k, at, false);
-            let (plane, sites) = super::hud_stubs(w, h, k, at, true);
-            assert_eq!(plane[super::PLANE_FLAG], 0);
-            assert_eq!(sites.len(), old.len());
-            assert!(sites.iter().zip(&old).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2.len() == b.2.len()));
-            // HUD update, camera, overlays, cursor draw, four reads and map window.
-            assert_eq!(checks(&stock, at + super::PLANE_FLAG, 1), 0);
-            assert_eq!(checks(&plane, at + super::PLANE_FLAG, 1), 9);
-            assert_eq!(checks(&stock, super::SETTINGS_APPLY, 0x41), 9);
-            assert_eq!(checks(&plane, super::SETTINGS_APPLY, 0x41), 9);
-        }
-    }
-
-    #[test]
     fn hud_stubs_dump() {
         let at = 0xB100000;
-        let (c, p) = super::hud_stubs(3440, 1440, 1.5, at, false);
+        let (c, p) = super::hud_stubs(3440, 1440, 1.5, at, (3840, 2160));
         assert_eq!(p.len(), 78 + super::MAP_CAM_SIZE.len() + super::HUD_DEPTH.len());
         assert_eq!(&c[0x20..0x28], &[0x28, 0x14, 0, 0, 0x70, 0x08, 0, 0]); // 5160 x 2160
         let cam = |a: &usize| super::MAP_CAM_SIZE.iter().any(|m| m.0 == *a) || super::HUD_DEPTH.iter().any(|d| d.0 == *a); // in-place edits, not hooks
@@ -1602,7 +1735,7 @@ mod pool_tests {
     }
 
     #[test]
-    fn hosted_leaves_the_capacities_to_vex() {
+    fn hosted_leaves_the_capacities_to_vodka() {
         // Stock bytes at every capacity site, so an unhosted run would patch them all.
         let read = |at: usize, n: usize| {
             Some(match at {

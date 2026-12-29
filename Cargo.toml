@@ -1,9 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*"]
+# The native version, a workspace of its own (native/Cargo.toml).
+exclude = ["native"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.8.2"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -24,6 +26,10 @@ larp-tracy = { path = "crates/larp-tracy" }
 larp-ultrawide = { path = "crates/larp-ultrawide" }
 larp-deflate = { path = "crates/larp-deflate" }
 larp-opus = { path = "crates/larp-opus" }
+larp-modman = { path = "crates/larp-modman" }
+larp-recomp = { path = "crates/larp-recomp" }
+larp-archive = { path = "crates/larp-archive" }
+larp-pack = { path = "crates/larp-pack" }
 
 # External crates
 # BCPack, AVX2 with scalar fallback (MIT OR Apache-2.0). Verify cache parity before updating.

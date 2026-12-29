@@ -1,5 +1,6 @@
+//! Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later.
 //! Radeon driver branch workarounds. Adapted from iceboerg00/larp-amd 5414ec2
-//! and LeagueRaINi's larp-amd #1026, via contributors/vex-rdna 6b35050 and 1d86ea3.
+//! and LeagueRaINi's larp-amd #1026, via VGLALALA/vodka-rdna 6b35050 and 1d86ea3.
 //! Plain-condition rewriting runs across AMD shaders generally (silverspell03 #3969);
 //! `Skinning` keeps its per-program scope and leaves NVIDIA and WARP on their usual
 //! control flow.
@@ -54,7 +55,7 @@ impl Module {
 
     // Adapted from hodenbaer's #1489 (44b30536). Keep the existing AMD and shader gates.
     /// RDNA 3 can take the wrong side of a repeated count test after a
-    /// record search (LeagueRaINi, larp-amd#1026, contributors, vex#1162).
+    /// record search (LeagueRaINi, larp-amd#1026, VGLALALA, vodka#1162).
     /// A record other than -1 proves the first search ran. Fold only the
     /// repeated branch. Keeping the skip edge into the join is important:
     /// otherwise REUSE can share a handle from inside the divergent search
@@ -273,6 +274,39 @@ mod tests {
     }
 
     #[test]
+    fn non_amd_terrain_bitcode_matches_the_disabled_pass() {
+        let emit = |mode| {
+            let mut m = Module::default();
+            let (void, i32t) = (m.void(), m.int(32));
+            let main = m.func_ty(void, vec![]);
+            m.ptr(main);
+            m.function("main", main, None, true);
+            let [entry, write, exit] = std::array::from_fn(|_| m.new_block());
+            let ptr = m.global("out", i32t, 3);
+            let (zero, one, yes) = (m.i32(0), m.i32(1), m.bool(true));
+            let input = m.load(entry, ptr);
+            let cond = m.cmp(entry, pred::EQ, input, zero);
+            let neg = m.bin(entry, Bin::Xor, cond, yes);
+            // A terminal xor is already handled by fold_branch_inversions
+            // on every host. Keep an independent side effect after it.
+            let log = m.global("seen", i32t, 3);
+            m.store(entry, log, input);
+            m.terminate(entry, Term::CondBr(neg, write, exit));
+            m.store(write, ptr, one);
+            m.terminate(write, Term::Br(exit));
+            m.terminate(exit, Term::Ret);
+            m.optimise_with_branches(FOLD | DEAD, mode);
+            assert_eq!(m.verify(), Ok(()));
+            m.write()
+        };
+        let off = emit(AmdBranches::Off);
+        for hash in [0xd4138679ab986ea5, 0x4a61ecb2d9d2b19e] {
+            assert_eq!(emit(AmdBranches::for_shader(false, hash)), off);
+            assert_ne!(emit(AmdBranches::for_shader(true, hash)), off);
+        }
+    }
+
+    #[test]
     fn plain_branch_walk_stops_after_64_negations() {
         let (mut m, _) = searches(true);
         let Some(Term::CondBr(c, t, f)) = m.term(0) else {
@@ -299,7 +333,9 @@ mod tests {
             let yes = m.bool(true);
             let not = m.bin(0, Bin::Xor, c, yes);
             m.blocks[0].term = Some(Term::CondBr(not, t, f));
-            m.finish_control_flow(FOLD | DEAD, mode);
+            let pc = super::super::PassConfig::resolve();
+            let mut pipeline = super::super::Pipeline::start(&pc.instrument, &m);
+            m.finish_control_flow(&mut pipeline, FOLD | DEAD, mode, false);
 
             let expected = if mode == AmdBranches::Plain {
                 (c, f, t)

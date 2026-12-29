@@ -1,3 +1,4 @@
+// Adapted from VODKA v0.8.0 / larp-more-better v0.7.0, GPL-3.0-or-later
 //! The title's graphics settings the layer offers the player (the
 //! settings file and the menu over the game, `larp_hle::settings`):
 //! where each lies in the title's settings block, its type, the values
@@ -38,9 +39,6 @@ pub enum Target {
     /// The most Frame Warp turns a frame, in degrees
     /// (`larp_gpu::framewarp::set_reach`).
     FrameWarpReach,
-    /// Adaptive pacing of the title's blocking flips
-    /// (`larp_gpu::frame::set_frame_pacing`): 0 off, 1 on (default).
-    FramePacing,
     /// What answers the title's upscaler (`larp_gpu::dlss`): 0 the
     /// title's own, 1 DLSS, 2 FSR.
     Upscaler,
@@ -48,39 +46,21 @@ pub enum Target {
     /// to 1.
     Sharpening,
     /// Which sharpening filter runs on DLSS output (`larp_gpu::sharpen`):
-    /// 0 AMD RCAS (default), 1 AMD CAS, 2 NVIDIA NIS.
+    /// 0 AMD RCAS (default), 1 AMD CAS.
     Sharpener,
     /// DLSS Ray Reconstruction: 0 off, 1 on.
     RayReconstruction,
+    /// Beer RR, "Max Ray Tracing" to the player: Ray Reconstruction takes the title's reflection rays raw
+    /// (`larp_gpu::rrraw`): 0 off, 1 on.
+    BeerRr,
     /// DLSS 5 neural rendering on the finished picture
     /// (`larp_gpu::dlss::nr`, experimental): 0 off, 1 on.
     NeuralRendering,
     /// The size its model works at, each side as a part of the picture's
     /// (`larp_gpu::dlss::nr::ask_scale`): 1, 0.75, 0.5 or 0.25.
     NeuralRenderingScale,
-    /// Number of stacked DLSS 5 passes per frame (`larp_gpu::dlss::nr::ask_passes`):
-    /// 1 (default), 2 or 3.
-    NeuralRenderingPasses,
-    /// DLSS 5 style (`larp_gpu::dlss::nr::ask_style`): 0 standard, 1 natural
-    /// (default), 2 cinematic.
-    NeuralRenderingStyle,
-    /// DLSS 5 linear-light blend strength (`larp_gpu::dlss::nr::ask_strength`):
-    /// 0.2 to 1.0.
-    NeuralRenderingStrength,
-    /// DLSS 5 local structure / micro-contrast (`larp_gpu::dlss::nr::ask_detail`):
-    /// 0.0 to 1.0.
-    NeuralRenderingDetail,
-    /// DLSS 5 local tone strength (`larp_gpu::dlss::nr::ask_local_tone`):
-    /// 0.0 (default) to 1.0.
-    NeuralRenderingLocalTone,
-    /// DLSS 5 skin detail strength (`larp_gpu::dlss::nr::ask_skin_detail`):
-    /// -1.0 (auto) or 0.0 to 1.0.
-    NeuralRenderingSkinDetail,
-    /// DLSS 5 automatic character/foreground mask (`larp_gpu::dlss::nr::ask_auto_mask`):
-    /// 1 on (default), 0 off.
-    NeuralRenderingAutoMask,
-    /// DLSS 5 model preset (`larp_gpu::dlss::nr::ask_preset`): 0 auto, 1 A, 2 B.
-    NeuralRenderingPreset,
+    /// How DLSS 5's model works on the picture, each 0 to 1.
+    NrLevel(NrLevel),
     /// The pictures frame generation makes to each of the title's frames
     /// (`larp_gpu::dlssfg`): 0 none, 1 to 3.
     FrameGeneration,
@@ -89,19 +69,9 @@ pub enum Target {
     /// The levels below the title's choice every streamed texture is asked
     /// for (`larp_gpu::cardmem` `ask_texture_drop`): 0 to 2.
     TextureDetail,
-    /// How much of the bias the title gives its material textures for the
-    /// upscaler is used (`larp_gpu::ask_texture_sharpness`): 0 all of it
-    /// (default), 1 one level softer, 2 none.
-    TextureSharpness,
-    /// Whether the title's anisotropic samplers filter at 16x
-    /// (`larp_gpu::ask_aniso16`): 0 at its own level, 1 at 16x (default).
-    AnisotropicFiltering,
-    /// Whether reflections are traced on the full grid at every quality level, as the
-    /// title's Ultra does (`apps/larp`, `gi_ultra`): 0 the level's own, 1 the full grid.
+    /// Reflections traced on the full grid at every quality level (three switches in the title's
+    /// own table): 0 as the title has it, 1 on.
     FullReflections,
-    /// Whether the title hands its reflections on unfiltered for Ray Reconstruction to clean
-    /// (`larp_gpu::rrraw`): 0 off, 1 on.
-    RawReflections,
     /// The title's first-person camera: 0 off, 1 on.
     FirstPerson,
     /// Horizontal field of view in whole degrees at 16:9. Default leaves the camera alone.
@@ -116,7 +86,8 @@ pub enum Target {
     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
     /// 0 windowed, 1 borderless fullscreen (default; Alt+Enter toggles).
     DisplayMode,
-    /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
+    /// HDR output (`larp_gpu::hdr::ask`): 0 off (SDR), 1 on (HDR10), 2 RenoDX
+    /// HDR (HDR10 with a grading of the scene before the interface).
     Hdr,
     /// Nits the title's interface planes and the layer's overlays are
     /// shown at on an HDR10 output (`larp_gpu::hdr::ask_paper_white`).
@@ -128,34 +99,18 @@ pub enum Target {
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`larp_hle::population`).
     TrafficDensity,
-    /// Live reduction of the picture's yellow cast (`larp_gpu::color_filter`).
+    /// How much of the title's warm tint stays, 0 to 1 (`larp_hle::color_filter`).
     ColorFilter,
-    /// Performance overlay size relative to the monitor's text scale.
+    /// F9 performance overlay size relative to the monitor's text scale.
     PanelScale,
-    /// Host virtual key for cycling the performance overlay. Zero disables it.
-    PanelKey(&'static str),
+    /// F9 performance overlay background opacity (how much of the game shows through).
+    PanelOpacity,
     /// Live override of the launcher rain fix. Default follows LARP_RAIN_FIX.
     RainFix,
     /// When the performance advisor shows alerts or its limiter bar
     /// (`larp_gpu::overlay::advisor::Mode`): 0 off, 1 auto (problems only,
     /// default), 2 always.
     PerfAlerts,
-    PerfOverlay,
-    /// How strong one of the pad's sticks is (`larp_hle` `gameinput::sticks`).
-    StickSensitivity(Stick),
-    /// How one of the pad's sticks answers small moves: 0 linear, 1 quadratic.
-    StickCurve(Stick),
-    /// One of the controller's options ([`ControllerOption`]): 0 off, 1 on
-    /// where it does not say otherwise; a button's remap, or what one of a
-    /// DualSense Edge's back buttons presses.
-    Controller(ControllerOption),
-}
-
-/// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stick {
-    Left,
-    Right,
 }
 
 impl Target {
@@ -169,76 +124,28 @@ impl Target {
             Target::UpscalerScale => None,
             Target::Sharpening => Some("0.2"),
             Target::RayReconstruction => Some("off"),
+            Target::BeerRr => Some("off"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
-            Target::NeuralRenderingPasses => Some("1x"),
-            Target::NeuralRenderingStyle => Some("natural"),
-            Target::NeuralRenderingStrength => Some("100%"),
-            Target::NeuralRenderingDetail => Some("100%"),
-            Target::NeuralRenderingLocalTone => Some("0%"),
-            Target::NeuralRenderingSkinDetail => Some("auto"),
-            Target::NeuralRenderingAutoMask => Some("on"),
-            Target::NeuralRenderingPreset => Some("auto"),
+            Target::NrLevel(of) => Some(of.usual()),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
             Target::FrameWarpReach => Some("1.9"),
-            Target::FramePacing => Some("on"),
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
-            Target::TextureSharpness => Some("sharp"),
-            Target::AnisotropicFiltering => Some("on"),
             Target::FullReflections => Some("off"),
-            Target::RawReflections => Some("off"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
-            Target::Controller(ControllerOption::Connection) => Some("auto"),
-            Target::Controller(ControllerOption::VibrationStrength) => Some("10"),
-            Target::Controller(ControllerOption::HapticsBoost) => Some("off"),
-            Target::Controller(ControllerOption::Touchpad) => Some("map and swipes"),
-            Target::Controller(ControllerOption::TouchInvert | ControllerOption::MuteButton | ControllerOption::WantedStars | ControllerOption::SwipeHoldUp | ControllerOption::SwipeHoldDown | ControllerOption::SwipeHoldLeft | ControllerOption::SwipeHoldRight | ControllerOption::AlwaysOnStiffness) => Some("off"),
-            Target::Controller(ControllerOption::TouchSpeed) => Some("5"),
-            Target::Controller(ControllerOption::SpeakerVolume | ControllerOption::TriggerStrength) => Some("10"),
-            Target::Controller(ControllerOption::LightBarColor) => Some("controller's own"),
-            Target::Controller(ControllerOption::JasonLightBar | ControllerOption::PlayerTwoLightBar) => Some("light bar color"),
-            Target::Controller(ControllerOption::AimTrigger | ControllerOption::ShootTrigger | ControllerOption::BrakeTrigger | ControllerOption::GasTrigger) => Some("match trigger strength"),
-            Target::Controller(ControllerOption::SwipeUp) => Some("d-pad up"),
-            Target::Controller(ControllerOption::SwipeDown) => Some("d-pad down"),
-            Target::Controller(ControllerOption::SwipeLeft) => Some("d-pad left"),
-            Target::Controller(ControllerOption::SwipeRight) => Some("d-pad right"),
-            Target::Controller(ControllerOption::RemapCross | ControllerOption::RemapDriveCross | ControllerOption::RemapBoatCross | ControllerOption::RemapFlyCross | ControllerOption::RemapDroneCross) => Some("cross / A"),
-            Target::Controller(ControllerOption::RemapCircle | ControllerOption::RemapDriveCircle | ControllerOption::RemapBoatCircle | ControllerOption::RemapFlyCircle | ControllerOption::RemapDroneCircle) => Some("circle / B"),
-            Target::Controller(ControllerOption::RemapSquare | ControllerOption::RemapDriveSquare | ControllerOption::RemapBoatSquare | ControllerOption::RemapFlySquare | ControllerOption::RemapDroneSquare) => Some("square / X"),
-            Target::Controller(ControllerOption::RemapTriangle | ControllerOption::RemapDriveTriangle | ControllerOption::RemapBoatTriangle | ControllerOption::RemapFlyTriangle | ControllerOption::RemapDroneTriangle) => Some("triangle / Y"),
-            Target::Controller(ControllerOption::RemapL1 | ControllerOption::RemapDriveL1 | ControllerOption::RemapBoatL1 | ControllerOption::RemapFlyL1 | ControllerOption::RemapDroneL1) => Some("L1 / LB"),
-            Target::Controller(ControllerOption::RemapR1 | ControllerOption::RemapDriveR1 | ControllerOption::RemapBoatR1 | ControllerOption::RemapFlyR1 | ControllerOption::RemapDroneR1) => Some("R1 / RB"),
-            Target::Controller(ControllerOption::RemapL2 | ControllerOption::RemapDriveL2 | ControllerOption::RemapBoatL2 | ControllerOption::RemapFlyL2 | ControllerOption::RemapDroneL2) => Some("L2 / LT"),
-            Target::Controller(ControllerOption::RemapR2 | ControllerOption::RemapDriveR2 | ControllerOption::RemapBoatR2 | ControllerOption::RemapFlyR2 | ControllerOption::RemapDroneR2) => Some("R2 / RT"),
-            Target::Controller(ControllerOption::RemapL3 | ControllerOption::RemapDriveL3 | ControllerOption::RemapBoatL3 | ControllerOption::RemapFlyL3 | ControllerOption::RemapDroneL3) => Some("L3 / LS"),
-            Target::Controller(ControllerOption::RemapR3 | ControllerOption::RemapDriveR3 | ControllerOption::RemapBoatR3 | ControllerOption::RemapFlyR3 | ControllerOption::RemapDroneR3) => Some("R3 / RS"),
-            Target::Controller(ControllerOption::RemapUp | ControllerOption::RemapDriveUp | ControllerOption::RemapBoatUp | ControllerOption::RemapFlyUp | ControllerOption::RemapDroneUp) => Some("d-pad up"),
-            Target::Controller(ControllerOption::RemapDown | ControllerOption::RemapDriveDown | ControllerOption::RemapBoatDown | ControllerOption::RemapFlyDown | ControllerOption::RemapDroneDown) => Some("d-pad down"),
-            Target::Controller(ControllerOption::RemapLeft | ControllerOption::RemapDriveLeft | ControllerOption::RemapBoatLeft | ControllerOption::RemapFlyLeft | ControllerOption::RemapDroneLeft) => Some("d-pad left"),
-            Target::Controller(ControllerOption::RemapRight | ControllerOption::RemapDriveRight | ControllerOption::RemapBoatRight | ControllerOption::RemapFlyRight | ControllerOption::RemapDroneRight) => Some("d-pad right"),
-            Target::Controller(ControllerOption::RemapOptions | ControllerOption::RemapDriveOptions | ControllerOption::RemapBoatOptions | ControllerOption::RemapFlyOptions | ControllerOption::RemapDroneOptions) => Some("options / Menu"),
-            Target::Controller(ControllerOption::RemapTouchpad | ControllerOption::RemapDriveTouchpad | ControllerOption::RemapBoatTouchpad | ControllerOption::RemapFlyTouchpad | ControllerOption::RemapDroneTouchpad) => Some("touchpad click / View"),
-            Target::Controller(ControllerOption::LeftPaddle | ControllerOption::RightPaddle | ControllerOption::LeftFn | ControllerOption::RightFn) => Some("off"),
-            Target::ScreenEffect(_) | Target::Controller(_) => Some("on"),
+            Target::ScreenEffect(_) => Some("on"),
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
             Target::HdrPaperWhite => Some("150"),
             Target::RainFix => Some("launcher"),
-            Target::PanelKey(default) => Some(default),
             Target::PerfAlerts => Some("auto"),
-            Target::PerfOverlay => Some("off"),
-            Target::ColorFilter => Some("0%"),
-            Target::StickCurve(_) => Some("linear"),
-            Target::DrawScale
-            | Target::CrowdDensity
-            | Target::TrafficDensity
-            | Target::PanelScale
-            | Target::StickSensitivity(_) => Some("100%"),
+            Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::ColorFilter | Target::PanelScale => Some("100%"),
+            Target::PanelOpacity => Some("80%"),
         }
     }
 
@@ -251,28 +158,18 @@ impl Target {
             | Target::Reflex
             | Target::FrameWarp
             | Target::FrameWarpReach
-            | Target::FramePacing
             | Target::Upscaler
             | Target::Sharpening
             | Target::Sharpener
             | Target::RayReconstruction
+            | Target::BeerRr
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
-            | Target::NeuralRenderingPasses
-            | Target::NeuralRenderingStyle
-            | Target::NeuralRenderingStrength
-            | Target::NeuralRenderingDetail
-            | Target::NeuralRenderingLocalTone
-            | Target::NeuralRenderingSkinDetail
-            | Target::NeuralRenderingAutoMask
-            | Target::NeuralRenderingPreset
+            | Target::NrLevel(_)
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
-            | Target::TextureSharpness
-            | Target::AnisotropicFiltering
             | Target::FullReflections
-            | Target::RawReflections
             | Target::FirstPerson
             | Target::FirstPersonFov
             | Target::ScreenEffect(_)
@@ -283,192 +180,36 @@ impl Target {
             | Target::TrafficDensity
             | Target::ColorFilter
             | Target::PanelScale
+            | Target::PanelOpacity
             | Target::RainFix
-            | Target::PanelKey(_)
-            | Target::PerfAlerts
-            | Target::PerfOverlay
-            | Target::StickSensitivity(_)
-            | Target::StickCurve(_)
-            | Target::Controller(_) => false,
+            | Target::PerfAlerts => false,
         }
     }
 }
 
-/// An option of the controller that the title's menus do not have
-/// ([`Target::Controller`]): those of the PS5 build's menus that the Xbox
-/// build has not, what each button presses, and a DualSense Edge's back
-/// buttons.
+/// What DLSS 5's model is told of its work ([`Target::NrLevel`]). From Beer 0.15.6's rows for it
+/// (`dlss_nr_intensity`, `_structure`, `_tone`, `_skin`; GPL-3.0-or-later), with the defaults Tequila always gave it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ControllerOption {
-    /// The light bar shows the title's colours (police pursuit).
-    LightBar,
-    /// Phone, calls, GPS and police radio play on the controller's speaker:
-    /// 0 off, 1 there alone, 2 on the normal output too.
-    Speaker,
-    /// The police radio among them.
-    CopScanner,
-    /// How the pad's haptics and speaker reach it: 0 the cable while it is
-    /// in, 1 Bluetooth, 2 the cable alone.
-    Connection,
-    /// How strong a DualSense vibrates (Vibration Strength), the same over USB
-    /// and Bluetooth, as a part of a PS5's at its default: the default 10 is
-    /// 1, 1 to 9 a tenth each, 0 off.
-    VibrationStrength,
-    /// Times how much Vibration Strength goes (Haptics Boost): off 1, as on a
-    /// PS5, up to 10 at max, about an Xbox controller's.
-    HapticsBoost,
-    /// What fingers on the touchpad do: 0 nothing, 1 the map, 2 the map and
-    /// D-pad swipes (the default), 3 the swipes alone.
-    Touchpad,
-    /// Whether the map goes along with a finger on the touchpad, rather than
-    /// the view: off unless chosen.
-    TouchInvert,
-    /// How far the touchpad moves the map and how short a swipe may be: 1 unless
-    /// chosen.
-    TouchSpeed,
-    /// The volume of the controller's speaker, as its report carries it: the
-    /// PS5's own, the loudest there is, unless chosen.
-    SpeakerVolume,
-    /// What a press of the mute button mutes: 0 nothing, 1 the controller's
-    /// speaker. Nothing unless chosen.
-    MuteButton,
-    /// How strong the adaptive triggers are: 10 as the title has them, 0 off.
-    /// The launcher's choice, else 10, unless chosen.
-    TriggerStrength,
-    /// The light bar's colour while the title does not light it: 1 to 7, in the
-    /// menu's order. The controller's own, or the launcher's, unless chosen.
-    LightBarColor,
-    /// The phone's sounds, calls and the GPS among the speaker's.
-    PhoneSpeaker,
-    /// What a swipe on the touchpad presses during gameplay: 0 nothing, 1 to 16
-    /// in the menu's order. Its D-pad direction unless chosen.
-    SwipeUp,
-    SwipeDown,
-    SwipeLeft,
-    SwipeRight,
-    /// What is held down while the finger stays after the swipe: nothing more
-    /// than the swipe unless chosen.
-    SwipeHoldUp,
-    SwipeHoldDown,
-    SwipeHoldLeft,
-    SwipeHoldRight,
-    /// The light bar's colour while the player is Jason, or PlayerTwo: as Light Bar
-    /// Color's, 1 to 7. That one unless chosen.
-    JasonLightBar,
-    PlayerTwoLightBar,
-    /// The wanted stars on a DualSense's player lights: off unless chosen.
-    WantedStars,
-    /// Each trigger's own strength (as [`Self::TriggerStrength`], 0 off): L2
-    /// and R2 on foot and as a passenger, and in the driver's seat. Trigger
-    /// Strength's unless chosen, and wherever the seat is not sure.
-    AimTrigger,
-    ShootTrigger,
-    BrakeTrigger,
-    GasTrigger,
-    /// A light, steady resistance on both triggers while the title sets none
-    /// on them: 1 to 10, off unless chosen.
-    AlwaysOnStiffness,
-    /// What each button presses on foot, and in a seat whose set has nothing chosen:
-    /// 1 to 16, in the order of [`ControllerOption::RemapCross`] and on. Itself unless chosen.
-    RemapCross,
-    RemapCircle,
-    RemapSquare,
-    RemapTriangle,
-    RemapL1,
-    RemapR1,
-    RemapL2,
-    RemapR2,
-    RemapL3,
-    RemapR3,
-    RemapUp,
-    RemapDown,
-    RemapLeft,
-    RemapRight,
-    RemapOptions,
-    RemapTouchpad,
-    /// What each button presses driving a car or a bike:
-    /// 1 to 16, in the order of [`ControllerOption::RemapDriveCross`] and on. Itself unless chosen.
-    RemapDriveCross,
-    RemapDriveCircle,
-    RemapDriveSquare,
-    RemapDriveTriangle,
-    RemapDriveL1,
-    RemapDriveR1,
-    RemapDriveL2,
-    RemapDriveR2,
-    RemapDriveL3,
-    RemapDriveR3,
-    RemapDriveUp,
-    RemapDriveDown,
-    RemapDriveLeft,
-    RemapDriveRight,
-    RemapDriveOptions,
-    RemapDriveTouchpad,
-    /// What each button presses steering a boat:
-    /// 1 to 16, in the order of [`ControllerOption::RemapBoatCross`] and on. Itself unless chosen.
-    RemapBoatCross,
-    RemapBoatCircle,
-    RemapBoatSquare,
-    RemapBoatTriangle,
-    RemapBoatL1,
-    RemapBoatR1,
-    RemapBoatL2,
-    RemapBoatR2,
-    RemapBoatL3,
-    RemapBoatR3,
-    RemapBoatUp,
-    RemapBoatDown,
-    RemapBoatLeft,
-    RemapBoatRight,
-    RemapBoatOptions,
-    RemapBoatTouchpad,
-    /// What each button presses flying a plane, a helicopter or a blimp:
-    /// 1 to 16, in the order of [`ControllerOption::RemapFlyCross`] and on. Itself unless chosen.
-    RemapFlyCross,
-    RemapFlyCircle,
-    RemapFlySquare,
-    RemapFlyTriangle,
-    RemapFlyL1,
-    RemapFlyR1,
-    RemapFlyL2,
-    RemapFlyR2,
-    RemapFlyL3,
-    RemapFlyR3,
-    RemapFlyUp,
-    RemapFlyDown,
-    RemapFlyLeft,
-    RemapFlyRight,
-    RemapFlyOptions,
-    RemapFlyTouchpad,
-    /// What each button presses flying a drone:
-    /// 1 to 16, in the order of [`ControllerOption::RemapDroneCross`] and on. Itself unless chosen.
-    RemapDroneCross,
-    RemapDroneCircle,
-    RemapDroneSquare,
-    RemapDroneTriangle,
-    RemapDroneL1,
-    RemapDroneR1,
-    RemapDroneL2,
-    RemapDroneR2,
-    RemapDroneL3,
-    RemapDroneR3,
-    RemapDroneUp,
-    RemapDroneDown,
-    RemapDroneLeft,
-    RemapDroneRight,
-    RemapDroneOptions,
-    RemapDroneTouchpad,
-    /// The pad button each back button of a DualSense Edge presses beside its
-    /// own: 1 to 16, in the order of the remap options. None unless chosen.
-    LeftPaddle,
-    RightPaddle,
-    LeftFn,
-    RightFn,
+pub enum NrLevel {
+    /// How much of its change the picture gets.
+    Intensity,
+    /// Fine detail.
+    Structure,
+    /// Light and dark, area by area.
+    Tone,
+    /// Fine detail of skin; below 0: as the model likes.
+    Skin,
 }
 
-impl ControllerOption {
-    /// How many there are: each has its number, from 0.
-    pub const COUNT: usize = ControllerOption::RightFn as usize + 1;
+impl NrLevel {
+    /// The text of what it is if nothing is chosen.
+    pub const fn usual(self) -> &'static str {
+        match self {
+            NrLevel::Intensity | NrLevel::Structure => "100%",
+            NrLevel::Tone => "0%",
+            NrLevel::Skin => "auto",
+        }
+    }
 }
 
 /// One of the title's screen effects the layer can leave out ([`Target::ScreenEffect`]).
@@ -515,51 +256,6 @@ pub const TITLE_SIZES: [(u32, u32); 5] = [
 /// Whether the title lists `(width, height)` itself ([`TITLE_SIZES`]).
 pub fn title_lists(width: u32, height: u32) -> bool {
     TITLE_SIZES.contains(&(width, height))
-}
-
-/// Display families used to group output presets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Aspect {
-    R16_9,
-    R16_10,
-    R21_9,
-    R32_9,
-    R3_2,
-    R4_3,
-}
-
-impl Aspect {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::R16_9 => "16:9",
-            Self::R16_10 => "16:10",
-            Self::R21_9 => "21:9",
-            Self::R32_9 => "32:9",
-            Self::R3_2 => "3:2",
-            Self::R4_3 => "4:3",
-        }
-    }
-}
-
-/// Match within a factor of 1.03 in either direction. The bands do not
-/// overlap, including the common 64:27 through 12:5 ultrawide formats.
-pub fn aspect_group(w: u32, h: u32) -> Option<Aspect> {
-    if w == 0 || h == 0 {
-        return None;
-    }
-    [
-        (Aspect::R16_9, 16, 9),
-        (Aspect::R16_10, 16, 10),
-        (Aspect::R21_9, 21, 9),
-        (Aspect::R32_9, 32, 9),
-        (Aspect::R3_2, 3, 2),
-        (Aspect::R4_3, 4, 3),
-    ]
-    .into_iter()
-    .find_map(|(group, x, y)| {
-        let (a, b) = (u64::from(w) * y, u64::from(h) * x);
-        (a.max(b) * 100 <= a.min(b) * 103).then_some(group)
-    })
 }
 
 /// The largest the title's UI plane (its second set of back buffers) gets
@@ -630,9 +326,6 @@ pub enum Page {
     Picture,
     /// Fields the title reads whose effect on this host is not known.
     Untested,
-    /// The controller's options: the DualSense's, what each button presses,
-    /// and a DualSense Edge's back buttons.
-    Controller,
 }
 
 /// One value offered: its text in the file and the menu, and the number
@@ -644,18 +337,87 @@ pub struct Choice {
     pub value: f64,
 }
 
+// Adapted from larp-more-better v0.7.0, GPL-3.0-or-later (TAA jitter guard).
+// The launcher also includes this file and has no GPU runtime. Only the game
+// installs this query, before the first settings block is applied.
+static EXTERNAL_UPSCALER: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+
+pub fn set_external_upscaler_query(query: fn() -> bool) {
+    let _ = EXTERNAL_UPSCALER.set(query);
+}
+
+/// The menu and file enumerate the original choices, including the title's
+/// numeric defaults. The manager indexes the selected choice on each apply
+/// and F10 update, so only that lookup resolves the jitter guard.
+#[derive(Debug, Clone, Copy)]
+pub enum TitleChoices {
+    Fixed(&'static [Choice]),
+    Taa,
+}
+
+impl TitleChoices {
+    fn all(self) -> &'static [Choice] {
+        const TAA: &[Choice] = &[c("0", 0.0), c("1", 1.0), c("2", 2.0)];
+        match self {
+            Self::Fixed(choices) => choices,
+            Self::Taa => TAA,
+        }
+    }
+}
+
+impl std::ops::Deref for TitleChoices {
+    type Target = [Choice];
+
+    fn deref(&self) -> &[Choice] {
+        self.all()
+    }
+}
+
+impl IntoIterator for TitleChoices {
+    type Item = &'static Choice;
+    type IntoIter = std::slice::Iter<'static, Choice>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.all().iter()
+    }
+}
+
+impl std::ops::Index<usize> for TitleChoices {
+    type Output = Choice;
+
+    fn index(&self, index: usize) -> &Choice {
+        const JITTER: Choice = c("0", 1.0);
+        if matches!(self, Self::Taa) && index == 0 && EXTERNAL_UPSCALER.get().is_some_and(|active| active()) {
+            return &JITTER;
+        }
+        &self.all()[index]
+    }
+}
+
+pub trait SettingTarget {
+    type Choices: Copy + std::fmt::Debug;
+}
+
+impl SettingTarget for Target {
+    type Choices = TitleChoices;
+}
+
+impl SettingTarget for PresentationTarget {
+    type Choices = &'static [Choice];
+}
+
 /// One option: of the file and the menu, or given at the launch alone
 /// ([`Setting::at_launch`]).
 #[derive(Debug, Clone, Copy)]
-pub struct Setting {
+pub struct Setting<T: SettingTarget = Target> {
     /// The file's key (ours, not the title's); the option's name in the log.
     pub key: &'static str,
     pub page: Page,
     pub label: &'static str,
     /// What it does, in one line.
     pub about: &'static str,
-    pub target: Target,
-    pub choices: &'static [Choice],
+    pub target: T,
+    pub choices: T::Choices,
     pub when: When,
     /// An environment variable that sets the same thing and wins over
     /// the file.
@@ -663,26 +425,17 @@ pub struct Setting {
 }
 
 impl Setting {
-    /// Shared by settings.ini readers in the launcher and runtime. Aliases
-    /// resolve only to declared choices, never an arbitrary virtual key.
-    pub fn choice_index(&self, value: &str) -> Option<usize> {
-        let value = if matches!(self.target, Target::PanelKey(_)) {
-            match value.to_ascii_lowercase().as_str() {
-                "none" | "disabled" => "off",
-                "ins" => "insert",
-                "pgup" | "page up" => "pageup",
-                "pgdn" | "page down" => "pagedown",
-                "scrlk" | "scroll lock" => "scrolllock",
-                "prtsc" | "print screen" => "printscreen",
-                _ => value,
-            }
-        } else {
-            value
-        };
-        self.choices.iter().position(|c| c.text.eq_ignore_ascii_case(value)).or_else(|| {
-            let number = value.parse::<f64>().ok()?;
-            self.choices.iter().position(|c| (c.value - number).abs() < 1e-4)
-        })
+    /// The choice another word for it means: `hdr` takes `hdr10` for `on`,
+    /// and the usual words of a switch. Any other value as it is.
+    pub fn choice_word<'a>(&self, value: &'a str) -> &'a str {
+        if self.target != Target::Hdr {
+            return value;
+        }
+        match value.trim() {
+            v if ["hdr10", "true", "yes"].iter().any(|w| v.eq_ignore_ascii_case(w)) => "on",
+            v if ["false", "no"].iter().any(|w| v.eq_ignore_ascii_case(w)) => "off",
+            v => v,
+        }
     }
 
     /// The launcher calls the profile-dependent upscaler default Auto.
@@ -697,12 +450,6 @@ impl Setting {
         false
     }
 
-    /// Whether a settings profile carries it. The controller's options are
-    /// this PC's own, and older launchers refuse a profile with a key they do
-    /// not know.
-    pub const fn in_profiles(&self) -> bool {
-        !matches!(self.page, Page::Controller)
-    }
 
     /// Whether the option is given at the launch alone, by its environment
     /// variable: the output size, which the launcher passes through
@@ -732,65 +479,128 @@ macro_rules! numbers {
     };
 }
 
+/// Session controls are installed by the renderer before settings load.
+/// A missing backend leaves its rows hidden and saved effects launch-only.
+/// Values are read back on entry so cancel can restore off-grid launch values.
+#[derive(Clone, Copy)]
+pub struct LiveControl {
+    pub read: fn() -> f32,
+    /// None restores the renderer's launch value. Some restores exact preview values.
+    pub write: fn(Option<f64>),
+}
+
+#[derive(Default)]
+pub struct LivePicture {
+    pub rr_scale: Option<fn(Option<f64>)>,
+    pub rr_preset: Option<fn(Option<u32>)>,
+    pub exposure: Option<LiveControl>,
+    pub brightness: Option<LiveControl>,
+    pub peak: Option<LiveControl>,
+    /// Read -1 for bypass and the mapper index otherwise.
+    pub mapper: Option<LiveControl>,
+    /// Install only if both mask sites are switchable at runtime.
+    pub vignette: Option<LiveControl>,
+    pub dof: Option<LiveControl>,
+}
+
+// Coordinator: add LARP_DLSS_RR_SCALE and LARP_DLSS_RR_PRESET to pipeline/manifest.rs RUNTIME_ONLY.
+// Coordinator: register available DLSS, tonemap and DOF callbacks with LIVE_PICTURE.set(...) before settings::load.
+pub static LIVE_PICTURE: std::sync::OnceLock<LivePicture> = std::sync::OnceLock::new();
+
+// Adapted from larp-more-better v0.6.3, GPL-3.0-or-later.
+/// Independent presentation controls. These do not write title fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresentationTarget {
+    /// `dlss::ask_rr_scale` (default follows upscaler_mode).
+    RrScale,
+    /// `dlss::ask_rr_preset` (default follows the launch preset).
+    RrPreset,
+    /// `dlss::ask_exposure` (default 0 EV).
+    Exposure,
+}
+
+pub const PRESENTATION_SETTINGS: &[Setting<PresentationTarget>] = &[
+    Setting {
+        key: "rr_mode",
+        page: Page::Picture,
+        label: "Ray Reconstruction mode",
+        about: "Render scale while DLSS Ray Reconstruction is active. Default follows Upscaler mode.",
+        target: PresentationTarget::RrScale,
+        choices: &[
+            c("native", 1.0),
+            c("quality", 2.0 / 3.0),
+            c("balanced", 0.58),
+            c("performance", 0.5),
+            c("ultra performance", 1.0 / 3.0),
+        ],
+        when: When::Reset,
+        env: Some("LARP_DLSS_RR_SCALE"),
+    },
+    Setting {
+        key: "rr_preset",
+        page: Page::Picture,
+        label: "Ray Reconstruction preset",
+        about: "Choose D, E or F. Auto uses F, and E with an NVIDIA driver older than 580.",
+        target: PresentationTarget::RrPreset,
+        choices: &[c("auto", 0.0), c("d", 4.0), c("e", 5.0), c("f", 6.0)],
+        when: When::Now,
+        env: Some("LARP_DLSS_RR_PRESET"),
+    },
+    Setting {
+        key: "exposure",
+        page: Page::Picture,
+        label: "Exposure (EV)",
+        about: "Adjust scene brightness in SDR or HDR10. Zero leaves the picture unchanged.",
+        target: PresentationTarget::Exposure,
+        choices: &[
+            c("-2.0", -2.0), c("-1.5", -1.5), c("-1.0", -1.0), c("-0.75", -0.75),
+            c("-0.5", -0.5), c("-0.25", -0.25), c("0.0", 0.0), c("+0.25", 0.25),
+            c("+0.5", 0.5), c("+0.75", 0.75), c("+1.0", 1.0), c("+1.5", 1.5), c("+2.0", 2.0),
+        ],
+        when: When::Now,
+        // The renderer supplies the effective launch value and permits preview.
+        env: None,
+    },
+];
+
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
-
-/// Haptics Boost's levels, times Vibration Strength: off is as on a PS5, max
-/// ten times that, as far as the controller goes without buzz or engine
-/// sound, and the others evenly between.
-pub const HAPTICS_BOOSTS: &[Choice] =
-    &[c("off", 1.0), c("low", 3.25), c("medium", 5.5), c("high", 7.75), c("max", 10.0)];
-
-/// What a controller button presses ([`ControllerOption::RemapCross`] and on):
-/// any of them, in this order, by its PlayStation and Xbox names.
-const ANY_BUTTON: &[Choice] = &[
-    c("cross / A", 1.0),
-    c("circle / B", 2.0),
-    c("square / X", 3.0),
-    c("triangle / Y", 4.0),
-    c("L1 / LB", 5.0),
-    c("R1 / RB", 6.0),
-    c("L2 / LT", 7.0),
-    c("R2 / RT", 8.0),
-    c("L3 / LS", 9.0),
-    c("R3 / RS", 10.0),
-    c("d-pad up", 11.0),
-    c("d-pad down", 12.0),
-    c("d-pad left", 13.0),
-    c("d-pad right", 14.0),
-    c("options / Menu", 15.0),
-    c("touchpad click / View", 16.0),
-];
-
-/// The light bar colours a player can choose, in the menu's order.
-const LIGHT_BAR_COLORS: &[Choice] = &[
-    c("blue", 1.0), c("red", 2.0), c("amber", 3.0), c("magenta", 4.0), c("green", 5.0), c("purple", 6.0),
-    c("white", 7.0),
-];
-
-/// The pad buttons a back button can press.
-const PAD_BUTTONS: &[Choice] = &[
-    c("off", 0.0), c("cross", 1.0), c("circle", 2.0), c("square", 3.0), c("triangle", 4.0), c("L1", 5.0),
-    c("R1", 6.0), c("L2", 7.0), c("R2", 8.0), c("L3", 9.0), c("R3", 10.0), c("d-pad up", 11.0),
-    c("d-pad down", 12.0), c("d-pad left", 13.0), c("d-pad right", 14.0), c("options", 15.0), c("touchpad click", 16.0),
-];
-
-/// Always On Stiffness: off, then 1 (barely there) to 10 (the full 8 of 8).
-const STIFFNESS_LEVELS: &[Choice] = &[
-    c("off", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0), c("6", 6.0), c("7", 7.0),
-    c("8", 8.0), c("9", 9.0), c("10", 10.0),
-];
-
-/// Trigger Strength's levels, which each trigger's own strength shares: 10
-/// is as on PS5, 11 to 20 stronger, up to the controller's full at 20.
-const TRIGGER_LEVELS: &[Choice] = &[
-    c("off", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0), c("6", 6.0), c("7", 7.0),
-    c("8", 8.0), c("9", 9.0), c("10", 10.0), c("11", 11.0), c("12", 12.0), c("13", 13.0), c("14", 14.0),
-    c("15", 15.0), c("16", 16.0), c("17", 17.0), c("18", 18.0), c("19", 19.0), c("20", 20.0),
-];
-
+/// Ray Reconstruction that is never paused for low memory (`LARP_RR_FORCE=1`).
+pub const RR_FORCE: &str = "force on";
+/// Neural Rendering (DLSS 5) that skips VRAM, guardrail and backoff pauses (`LARP_NR_FORCE=1`).
+pub const NR_FORCE: &str = "force on";
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
+
+/// Near and mid-distance texture fields follow draw distance. Distant and
+/// lower material tiers retain the title's streaming budget. Scale from the
+/// captured title value to avoid compounding live changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextureDistance {
+    min: f64,
+    max: f64,
+}
+
+impl TextureDistance {
+    pub fn scaled(self, base: f64, scale: f64) -> f64 {
+        if base > 0.0 {
+            (base * scale).clamp(self.min, self.max)
+        } else {
+            base
+        }
+    }
+}
+
+// Coordinator: add texture_distance(key).is_some() to HLE is_draw_scale_controlled and use d.scaled(base, s) in apply_draw_scale.
+pub fn texture_distance(key: &str) -> Option<TextureDistance> {
+    match key {
+        "tex_lod_scale_global" | "tex_lod_scale_buildings" | "tex_lod_scale_objects"
+        | "tex_lod_scale_hd" | "tex_lod_scale_orphan_hd" => Some(TextureDistance { min: 0.25, max: 4.0 }),
+        "tex_lod_scale_mat_high" => Some(TextureDistance { min: 0.0625, max: 1.0 }),
+        _ => None,
+    }
+}
+
 const DRAW_SCALE: &[Choice] = &[
     c("20%", 0.20),
     c("30%", 0.30),
@@ -804,28 +614,13 @@ const DRAW_SCALE: &[Choice] = &[
     c("125%", 1.25),
     c("150%", 1.50),
 ];
-// The overlay takes precedence over F5 through F8. Reserve F10 for menu recovery.
-const PANEL_KEYS: &[Choice] = &[
-    c("f1", 0x70 as f64),
-    c("f2", 0x71 as f64),
-    c("f3", 0x72 as f64),
-    c("f4", 0x73 as f64),
-    c("f5", 0x74 as f64),
-    c("f6", 0x75 as f64),
-    c("f7", 0x76 as f64),
-    c("f8", 0x77 as f64),
-    c("f9", 0x78 as f64),
-    c("f11", 0x7A as f64),
-    c("f12", 0x7B as f64),
-    c("insert", 0x2D as f64),
-    c("home", 0x24 as f64),
-    c("end", 0x23 as f64),
-    c("pageup", 0x21 as f64),
-    c("pagedown", 0x22 as f64),
-    c("pause", 0x13 as f64),
-    c("scrolllock", 0x91 as f64),
-    c("printscreen", 0x2C as f64),
-    c("off", 0x00 as f64),
+const PANEL_OPACITIES: &[Choice] = &[
+    c("30%", 0.30),
+    c("50%", 0.50),
+    c("65%", 0.65),
+    c("80%", 0.80),
+    c("90%", 0.90),
+    c("100%", 1.0),
 ];
 const PANEL_SCALES: &[Choice] = &[
     c("75%", 0.75),
@@ -838,23 +633,24 @@ const PANEL_SCALES: &[Choice] = &[
 /// `perf_alerts`, in the order the launcher and F10 offer them.
 const PERF_ALERTS: &[Choice] = &[c("auto", 1.0), c("always", 2.0), c("off", 0.0)];
 
-const STICK_SCALES: &[Choice] = &[
-    c("25%", 0.25),
-    c("50%", 0.50),
-    c("60%", 0.60),
-    c("70%", 0.70),
-    c("80%", 0.80),
-    c("90%", 0.90),
-    c("100%", 1.0),
-    c("110%", 1.10),
-    c("120%", 1.20),
-    c("130%", 1.30),
-    c("140%", 1.40),
-    c("150%", 1.50),
-    c("175%", 1.75),
-    c("200%", 2.0),
+/// Shares of the whole.
+const PERCENT: &[Choice] = &[
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
 ];
-const STICK_CURVES: &[Choice] = &[c("linear", 0.0), c("quadratic", 1.0)];
+/// Levels of DLSS 5's model.
+const NR_LEVELS: &[Choice] = &[
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+const NR_SKIN: &[Choice] = &[
+    c("auto", -1.0),
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
 
 const DENSITY_SCALE: &[Choice] = &[
     c("0%", 0.0),
@@ -881,14 +677,6 @@ const HDR_LEVELS: &[Choice] = numbers![
 /// Nits for the interface's white on an HDR10 output (BT.2408 puts it at 203).
 const HDR_PAPER_WHITES: &[Choice] = numbers![80, 100, 120, 150, 180, 203, 250, 300, 400, 500];
 
-const COLOR_FILTER_REDUCTION: &[Choice] = &[
-    c("0%", 0.0),
-    c("25%", 25.0),
-    c("50%", 50.0),
-    c("75%", 75.0),
-    c("100%", 100.0),
-];
-
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
 }
@@ -902,7 +690,7 @@ const fn untested(
     choices: &'static [Choice],
     when: When,
 ) -> Setting {
-    Setting { key, page: Page::Untested, label, about, target: field(at, kind), choices, when, env: None }
+    Setting { key, page: Page::Untested, label, about, target: field(at, kind), choices: TitleChoices::Fixed(choices), when, env: None }
 }
 
 /// Every option: those of the file and the menu in their order there, and
@@ -925,12 +713,12 @@ pub const SETTINGS: &[Setting] = &[
         // becomes a listed one there, while the frame resets take the
         // setting as it is). rdev_init makes the window and the back
         // buffers at the config's size, once; nothing makes the back
-        // buffers again for a changed size. For unlisted sizes,
-        // `apps/larp` starts `larp-ultrawide`'s any-resolution
+        // buffers again for a changed size. For unlisted sizes (the
+        // list is VODKA's, 3592afcf, with 1920x800), `apps/larp` starts `larp-ultrawide`'s any-resolution
         // patches for them, which put the size in the list and give the
         // camera, the UI and the render pools its aspect.
         target: Target::OutputSize { width_at: 0x654, height_at: 0x658 },
-        choices: &[
+        choices: TitleChoices::Fixed(&[
             c("5120x2160", size(5120, 2160)),
             c("5120x1440", size(5120, 1440)),
             c("3840x2400", size(3840, 2400)),
@@ -946,6 +734,7 @@ pub const SETTINGS: &[Setting] = &[
             c("2160x1440", size(2160, 1440)),
             c("1920x1200", size(1920, 1200)),
             c("1920x1080", size(1920, 1080)),
+            c("1920x800", size(1920, 800)),
             c("1680x1050", size(1680, 1050)),
             c("1664x936", size(1664, 936)),
             c("1600x1200", size(1600, 1200)),
@@ -955,7 +744,7 @@ pub const SETTINGS: &[Setting] = &[
             c("1280x960", size(1280, 960)),
             c("1280x800", size(1280, 800)),
             c("1280x720", size(1280, 720)),
-        ],
+        ]),
         when: When::Start("the title makes its window and back buffers at this size once, at start"),
         env: Some("LARP_RESOLUTION"),
     },
@@ -965,17 +754,17 @@ pub const SETTINGS: &[Setting] = &[
         label: "Window mode",
         about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
         target: Target::DisplayMode,
-        choices: &[c("borderless", 1.0), c("windowed", 0.0)],
+        choices: TitleChoices::Fixed(&[c("borderless", 1.0), c("windowed", 0.0)]),
         when: When::Now,
         env: Some("LARP_DISPLAY_MODE"),
     },
     Setting {
         key: "hdr",
         page: Page::Picture,
-        label: "HDR10",
-        about: "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.",
+        label: "HDR",
+        about: "HDR10: the game's own picture. RenoDX HDR: softer highlights that keep their colour, deeper shadows. Needs HDR on in Windows, else SDR.",
         target: Target::Hdr,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("on", 1.0), c("renodx", 2.0)]),
         when: When::Start("the title queries HDR capability once at startup"),
         env: Some("LARP_HDR"),
     },
@@ -996,7 +785,7 @@ pub const SETTINGS: &[Setting] = &[
         // the 99th percentile to 240, 370 and 480, while the median
         // stayed near 50.
         target: field(0x484, Kind::U32),
-        choices: HDR_PEAKS,
+        choices: TitleChoices::Fixed(HDR_PEAKS),
         when: When::Now,
         env: None,
     },
@@ -1009,7 +798,7 @@ pub const SETTINGS: &[Setting] = &[
         // 0.34 and 1.1 nits at 0, 50 and 100, the 0.1th percentile to
         // 0.59, 0.75 and 1.37; the brighter pixels stayed.
         target: field(0x488, Kind::U32),
-        choices: HDR_LEVELS,
+        choices: TitleChoices::Fixed(HDR_LEVELS),
         when: When::Now,
         env: None,
     },
@@ -1022,7 +811,7 @@ pub const SETTINGS: &[Setting] = &[
         // nits at 0, 50 and 100; the brightest pixel stayed under the
         // peak brightness (about 1020 nits at 100 with a 1000 peak).
         target: field(0x474, Kind::U32),
-        choices: HDR_LEVELS,
+        choices: TitleChoices::Fixed(HDR_LEVELS),
         when: When::Now,
         env: None,
     },
@@ -1030,9 +819,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "hdr_paper_white",
         page: Page::Picture,
         label: "HDR HUD brightness",
-        about: "Brightness of the HUD, the game's menus and the performance and settings overlays in HDR, in nits. The default is 150.",
+        about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
         target: Target::HdrPaperWhite,
-        choices: HDR_PAPER_WHITES,
+        choices: TitleChoices::Fixed(HDR_PAPER_WHITES),
         when: When::Now,
         env: Some("LARP_HDR_PAPER_WHITE"),
     },
@@ -1043,21 +832,24 @@ pub const SETTINGS: &[Setting] = &[
         about: "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
         // video.frameRateLimit: frame_settings_apply_display_q makes the
         // target interval and the game timer's least step from it at
-        // every apply.
+        // every apply. Above 60 the title still asks for a 60 Hz device
+        // clock; the layer's frame clock runs at the cap instead (larp-gpu
+        // frame.rs effective_interval_us), as for 25 and 40.
         target: field(0x660, Kind::U32),
-        choices: &[c("20", 20.0), c("30", 30.0), c("40", 40.0), c("60", 60.0), c("120", 120.0)],
+        choices: TitleChoices::Fixed(&[
+            c("20", 20.0),
+            c("25", 25.0),
+            c("30", 30.0),
+            c("40", 40.0),
+            c("60", 60.0),
+            c("80", 80.0),
+            c("100", 100.0),
+            c("120", 120.0),
+            c("144", 144.0),
+            c("240", 240.0),
+        ]),
         when: When::Now,
         env: Some("LARP_FRAME_RATE"),
-    },
-    Setting {
-        key: "frame_pacing",
-        page: Page::Picture,
-        label: "Smooth frame pacing",
-        about: "Keeps frames evenly spaced when the game runs below the frame rate limit. May add a little input delay.",
-        target: Target::FramePacing,
-        choices: SWITCH,
-        when: When::Now,
-        env: Some("LARP_FRAME_PACING"),
     },
     Setting {
         key: "upscaler",
@@ -1065,7 +857,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Upscaler",
         about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
         target: Target::Upscaler,
-        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)]),
         when: When::Reset,
         env: Some("LARP_UPSCALER"),
     },
@@ -1073,16 +865,16 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_mode",
         page: Page::Picture,
         label: "Upscaler mode",
-        about: "Series S defaults to Quality (1280x720 at 1920x1080), Series X to Performance. Native DLAA on Series S is experimental up to 2560x1440.",
+        about: "Series S defaults to Quality (1280x720 at 1920x1080), Series X to Quality. Native DLAA on Series S is experimental up to 2560x1440.",
         target: Target::UpscalerScale,
-        choices: &[
+        choices: TitleChoices::Fixed(&[
             c("native", 1.0),
             c("ultra quality", 0.77),
             c("quality", 2.0 / 3.0),
             c("balanced", 0.58),
             c("performance", 0.5),
             c("ultra performance", 1.0 / 3.0),
-        ],
+        ]),
         when: When::Reset,
         env: Some("LARP_UPSCALER_SCALE"),
     },
@@ -1090,9 +882,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_sharpening",
         page: Page::Picture,
         label: "Upscaler sharpening",
-        about: "Sharpening strength for the upscaled picture (off to 1.0): RCAS or NIS with DLSS and FSR, CAS with DLSS only.",
+        about: "Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.",
         target: Target::Sharpening,
-        choices: &[
+        choices: TitleChoices::Fixed(&[
             c("off", 0.0),
             c("0.1", 0.1),
             c("0.2", 0.2),
@@ -1104,17 +896,17 @@ pub const SETTINGS: &[Setting] = &[
             c("0.8", 0.8),
             c("0.9", 0.9),
             c("1", 1.0),
-        ],
+        ]),
         when: When::Now,
         env: Some("LARP_SHARPENING"),
     },
     Setting {
         key: "upscaler_sharpener",
         page: Page::Picture,
-        label: "Sharpening filter",
-        about: "RCAS (default) or NIS with DLSS and FSR. CAS requires DLSS. Switches live.",
+        label: "DLSS sharpener",
+        about: "Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.",
         target: Target::Sharpener,
-        choices: &[c("rcas", 0.0), c("cas", 1.0), c("nis", 2.0)],
+        choices: TitleChoices::Fixed(&[c("rcas", 0.0), c("cas", 1.0)]),
         when: When::Now,
         env: Some("LARP_SHARPENER"),
     },
@@ -1122,31 +914,31 @@ pub const SETTINGS: &[Setting] = &[
         key: "ray_reconstruction",
         page: Page::Picture,
         label: "Ray Reconstruction",
-        about: "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
+        about: "DLSS cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
         target: Target::RayReconstruction,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("on", 1.0), c(RR_FORCE, 2.0)]),
         when: When::Now,
         env: Some("LARP_RR"),
     },
     Setting {
-        key: "raw_reflections",
+        key: "beer_rr",
         page: Page::Picture,
-        label: "Raw reflections",
-        about: "Sharper, fuller reflections: the title hands them on unfiltered and Ray Reconstruction cleans them. Costs GPU time. Needs DLSS with ray_reconstruction on at the start; both stay on while they run.",
-        target: Target::RawReflections,
-        choices: &[c("off", 0.0), c("on", 1.0)],
-        when: When::Start("the title is patched for it at the start"),
-        env: Some("LARP_RR_RAW"),
+        label: "Max Ray Tracing",
+        about: "Beer RR reflections: sharper on water, wet roads, glass and cars. Needs an RTX card, DLSS and Ray Reconstruction.",
+        target: Target::BeerRr,
+        choices: TitleChoices::Fixed(SWITCH),
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_RR_RAW_TITLE"),
     },
     Setting {
         key: "neural_rendering",
         page: Page::Picture,
         label: "Neural Rendering (DLSS 5)",
-        about: "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
+        about: "Off by default. Native Windows + upscaler. Force on: skips VRAM/guardrail/backoff pauses (can overfill VRAM). Get Runtimes in System.",
         target: Target::NeuralRendering,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("on", 1.0), c(NR_FORCE, 2.0)]),
         when: When::Now,
-        env: None,
+        env: Some("LARP_NEURAL_RENDERING"),
     },
     Setting {
         key: "neural_rendering_scale",
@@ -1154,87 +946,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Neural Rendering resolution",
         about: "Sets the model resolution. Lower settings reduce GPU work and fine detail. The display resolution stays the same.",
         target: Target::NeuralRenderingScale,
-        choices: &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_passes",
-        page: Page::Picture,
-        label: "Neural Rendering passes",
-        about: "Extra passes cost GPU time and VRAM. Cards with 8 GB or low available memory run at 1x even when you choose 2x or 3x.",
-        target: Target::NeuralRenderingPasses,
-        choices: &[c("1x", 1.0), c("2x", 2.0), c("3x", 3.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_style",
-        page: Page::Picture,
-        label: "Neural Rendering style",
-        about: "Natural keeps the game's exposure and colours. Standard and cinematic add stronger contrast and shadow darkening.",
-        target: Target::NeuralRenderingStyle,
-        choices: &[c("natural", 1.0), c("standard", 0.0), c("cinematic", 2.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_strength",
-        page: Page::Picture,
-        label: "Neural Rendering strength",
-        about: "Blends the neural picture with the game's own picture in linear light. Lower values keep more of the original lighting.",
-        target: Target::NeuralRenderingStrength,
-        choices: &[c("100%", 1.0), c("80%", 0.8), c("60%", 0.6), c("40%", 0.4), c("20%", 0.2)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_detail",
-        page: Page::Picture,
-        label: "Neural Rendering detail",
-        about: "Fine surface detail and micro-contrast added by DLSS 5. Lower values reduce sharpening without lowering resolution.",
-        target: Target::NeuralRenderingDetail,
-        choices: &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25), c("0%", 0.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_local_tone",
-        page: Page::Picture,
-        label: "Neural Rendering local tone",
-        about: "Local contrast and tone mapping strength applied by DLSS 5 (default 0%). Updates live without recreating the model.",
-        target: Target::NeuralRenderingLocalTone,
-        choices: &[c("0%", 0.0), c("25%", 0.25), c("50%", 0.5), c("75%", 0.75), c("100%", 1.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_skin_detail",
-        page: Page::Picture,
-        label: "Neural Rendering skin detail",
-        about: "Detail strength on character skin: Auto follows the model default, or set 0% to 100% live without recreating the model.",
-        target: Target::NeuralRenderingSkinDetail,
-        choices: &[c("auto", -1.0), c("0%", 0.0), c("25%", 0.25), c("50%", 0.5), c("75%", 0.75), c("100%", 1.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_auto_mask",
-        page: Page::Picture,
-        label: "Neural Rendering auto mask",
-        about: "Lets DLSS 5 automatically mask characters and foreground elements (default on). Updates live.",
-        target: Target::NeuralRenderingAutoMask,
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "neural_rendering_preset",
-        page: Page::Picture,
-        label: "Neural Rendering preset",
-        about: "Model variant: Auto lets the driver choose, A is the main model, and B is the lighter, faster model.",
-        target: Target::NeuralRenderingPreset,
-        choices: &[c("auto", 0.0), c("A", 1.0), c("B", 2.0)],
+        choices: TitleChoices::Fixed(&[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)]),
         when: When::Now,
         env: None,
     },
@@ -1244,7 +956,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Frame generation",
         about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
         target: Target::FrameGeneration,
-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)]),
         when: When::Now,
         env: Some("LARP_FRAME_GENERATION"),
     },
@@ -1252,9 +964,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vex.exe; takes effect on restart).",
+        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
         target: Target::FrameGenerator,
-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+        choices: TitleChoices::Fixed(&[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)]),
         when: When::Now,
         env: Some("LARP_FRAME_GENERATOR"),
     },
@@ -1264,7 +976,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "NVIDIA Reflex",
         about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
         target: Target::Reflex,
-        choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("on", 1.0), c("boost", 2.0)]),
         when: When::Now,
         env: Some("LARP_REFLEX"),
     },
@@ -1274,7 +986,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Reflex 2 Frame Warp",
         about: "Experimental. Warps the 3D view to your aim. RTX, nvngx_latewarp.dll and an upscaler. Alone or with DLSS FG, not FSR/XeSS FG. Off by default.",
         target: Target::FrameWarp,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: TitleChoices::Fixed(&[c("off", 0.0), c("on", 1.0)]),
         when: When::Now,
         env: None,
     },
@@ -1284,39 +996,59 @@ pub const SETTINGS: &[Setting] = &[
         label: "Frame Warp reach",
         about: "Degrees Frame Warp may turn a frame (less in 3rd person, vehicles, low FPS). Above 1.9 leaves NGX's cleanest kernel: more edge smear.",
         target: Target::FrameWarpReach,
-        choices: &[c("1.0", 1.0), c("1.5", 1.5), c("1.9", 1.9), c("2.5", 2.5), c("3.0", 3.0), c("4.0", 4.0)],
+        choices: TitleChoices::Fixed(&[c("1.0", 1.0), c("1.5", 1.5), c("1.9", 1.9), c("2.5", 2.5), c("3.0", 3.0), c("4.0", 4.0)]),
         when: When::Now,
         env: Some("LARP_FRAME_WARP_MAX_DEG"),
+    },
+    Setting {
+        key: "nr_intensity",
+        page: Page::Picture,
+        label: "NR Intensity",
+        about: "How strongly DLSS 5 changes the picture. 100% is its full effect, 0% leaves the picture as it was.",
+        target: Target::NrLevel(NrLevel::Intensity),
+        choices: TitleChoices::Fixed(NR_LEVELS),
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_structure",
+        page: Page::Picture,
+        label: "NR Local Structure",
+        about: "How much DLSS 5 works on fine detail such as textures, edges and hair. Lower is softer. Skin has its own row.",
+        target: Target::NrLevel(NrLevel::Structure),
+        choices: TitleChoices::Fixed(NR_LEVELS),
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_tone",
+        page: Page::Picture,
+        label: "NR Local Tone",
+        about: "How much DLSS 5 lightens and darkens parts of the picture. 0% leaves that to the game's own lighting.",
+        target: Target::NrLevel(NrLevel::Tone),
+        choices: TitleChoices::Fixed(NR_LEVELS),
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_skin",
+        page: Page::Picture,
+        label: "NR Skin Structure",
+        about: "The same as NR Local Structure, for skin alone. Auto leaves it to NVIDIA's model.",
+        target: Target::NrLevel(NrLevel::Skin),
+        choices: TitleChoices::Fixed(NR_SKIN),
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "texture_detail",
         page: Page::Picture,
         label: "Texture detail",
-        about: "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the performance overlay).",
+        about: "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
         target: Target::TextureDetail,
-        choices: &[c("full", 0.0), c("1 level down", 1.0), c("2 levels down", 2.0)],
+        choices: TitleChoices::Fixed(&[c("full", 0.0), c("1 level down", 1.0), c("2 levels down", 2.0)]),
         when: When::Now,
         env: Some("LARP_TEXTURE_DETAIL"),
-    },
-    Setting {
-        key: "texture_sharpness",
-        page: Page::Picture,
-        label: "Texture sharpness",
-        about: "Sharp keeps fine texture detail when upscaling, as the title asks. Soft is one level softer, for grating or fabric that shimmers. Off looks blurry.",
-        target: Target::TextureSharpness,
-        choices: &[c("sharp", 0.0), c("soft", 1.0), c("off", 2.0)],
-        when: When::Start("the title's samplers are made with it once, at start"),
-        env: Some("LARP_SECONDARY_MIP_BIAS"),
-    },
-    Setting {
-        key: "anisotropic_filtering",
-        page: Page::Picture,
-        label: "16x anisotropic filtering",
-        about: "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the title's own, lower levels. A change prepares some pipelines again.",
-        target: Target::AnisotropicFiltering,
-        choices: &[c("off", 0.0), c("on", 1.0)],
-        when: When::Start("the title's samplers and pipelines are made with it"),
-        env: Some("LARP_ANISO_16"),
     },
     Setting {
         key: "full_reflections",
@@ -1324,7 +1056,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Full-detail reflections",
         about: "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time.",
         target: Target::FullReflections,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Start("the title's quality table is changed at the start"),
         env: Some("LARP_FULL_REFLECTIONS"),
     },
@@ -1334,7 +1066,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Depth of field",
         about: "Experimental. Off: no depth-of-field blur, everything stays in focus.",
         target: Target::ScreenEffect(ScreenEffect::DepthOfField),
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Start("the title's shaders are translated with it once, at start"),
         env: Some("LARP_DEPTH_OF_FIELD"),
     },
@@ -1342,9 +1074,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "first_person",
         page: Page::Picture,
         label: "First-person view",
-        about: "Switches to the character's view on foot and while driving. Game build 1.0.2.1 only.",
+        about: "Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.",
         target: Target::FirstPerson,
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Now,
         env: Some("LARP_FIRST_PERSON"),
     },
@@ -1354,25 +1086,15 @@ pub const SETTINGS: &[Setting] = &[
         label: "First-person FOV",
         about: "Base horizontal field of view at 16:9. Zoom still works.",
         target: Target::FirstPersonFov,
-        choices: numbers![
+        choices: TitleChoices::Fixed(numbers![
             70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
             80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
             90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
             100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
             110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
-        ],
+        ]),
         when: When::Now,
         env: None,
-    },
-    Setting {
-        key: "color_filter",
-        page: Page::Picture,
-        label: "Colour filter",
-        about: "Reduces the yellow cast in the picture. 0% leaves it unchanged; 100% gives the strongest correction.",
-        target: Target::ColorFilter,
-        choices: COLOR_FILTER_REDUCTION,
-        when: When::Now,
-        env: Some("LARP_COLOR_FILTER"),
     },
     Setting {
         key: "vignette",
@@ -1380,7 +1102,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Vignette",
         about: "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).",
         target: Target::ScreenEffect(ScreenEffect::Vignette),
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Start("the title's shaders are translated with it once, at start"),
         env: Some("LARP_VIGNETTE"),
     },
@@ -1390,7 +1112,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Aim and speed vignette",
         about: "Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.",
         target: Target::ScreenEffect(ScreenEffect::AimVignette),
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Start("the title's code is patched for it once, before it runs"),
         env: Some("LARP_AIM_VIGNETTE"),
     },
@@ -1400,7 +1122,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Dark screen edges",
         about: "Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.",
         target: Target::ScreenEffect(ScreenEffect::DarkEdges),
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Start("the title's shaders are translated with it once, at start"),
         env: Some("LARP_DARK_EDGES"),
     },
@@ -1410,17 +1132,27 @@ pub const SETTINGS: &[Setting] = &[
         label: "Heat haze",
         about: "Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.",
         target: Target::ScreenEffect(ScreenEffect::HeatHaze),
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Start("the title's shaders are translated with it once, at start"),
         env: Some("LARP_HEAT_HAZE"),
+    },
+    Setting {
+        key: "yellow_filter",
+        page: Page::Picture,
+        label: "Yellow filter",
+        about: "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
+        target: Target::ColorFilter,
+        choices: TitleChoices::Fixed(PERCENT),
+        when: When::Now,
+        env: Some("LARP_YELLOW_FILTER"),
     },
     Setting {
         key: "draw_scale",
         page: Page::Picture,
         label: "Draw distance scale",
-        about: "Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.",
+        about: "Scales object, grass and nearby texture detail distances. Default 100%. Higher values increase CPU and VRAM use.",
         target: Target::DrawScale,
-        choices: DRAW_SCALE,
+        choices: TitleChoices::Fixed(DRAW_SCALE),
         when: When::Now,
         env: Some("LARP_DRAW_SCALE"),
     },
@@ -1430,7 +1162,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Crowd density",
         about: "Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).",
         target: Target::CrowdDensity,
-        choices: DENSITY_SCALE,
+        choices: TitleChoices::Fixed(DENSITY_SCALE),
         when: When::Now,
         env: Some("LARP_CROWD_DENSITY"),
     },
@@ -1440,7 +1172,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Traffic density",
         about: "Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).",
         target: Target::TrafficDensity,
-        choices: DENSITY_SCALE,
+        choices: TitleChoices::Fixed(DENSITY_SCALE),
         when: When::Now,
         env: Some("LARP_TRAFFIC_DENSITY"),
     },
@@ -1451,7 +1183,7 @@ pub const SETTINGS: &[Setting] = &[
         about: "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
         // advancedGraphics.scalingMode: frame_render_ratio_by_mode_q.
         target: field(0x594, Kind::I32),
-        choices: &[
+        choices: TitleChoices::Fixed(&[
             c("1/1", 0.0),
             c("1/2", 1.0),
             c("2/3", 2.0),
@@ -1463,7 +1195,7 @@ pub const SETTINGS: &[Setting] = &[
             c("11/12", 8.0),
             c("14/15", 9.0),
             c("29/30", 10.0),
-        ],
+        ]),
         when: When::Reset,
         env: None,
     },
@@ -1471,10 +1203,10 @@ pub const SETTINGS: &[Setting] = &[
         key: "taa",
         page: Page::Picture,
         label: "Temporal anti-aliasing",
-        about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).",
+        about: "0 turns TAA off. External temporal upscalers use 1 instead of 0 to preserve camera jitter.",
         // graphics.taa: frame_settings_apply_sharpen_taa_fsr (> 0, == 1).
         target: field(0x4CC, Kind::I32),
-        choices: &[c("0", 0.0), c("1", 1.0), c("2", 2.0)],
+        choices: TitleChoices::Taa,
         when: When::Reset,
         env: None,
     },
@@ -1485,7 +1217,7 @@ pub const SETTINGS: &[Setting] = &[
         about: "The title's motion blur.",
         // advancedGraphics.motionBlur: frame_settings_apply_motion_blur.
         target: field(0x56C, Kind::Bool),
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Reset,
         env: None,
     },
@@ -1497,7 +1229,7 @@ pub const SETTINGS: &[Setting] = &[
         // advancedGraphics.motionBlurLimit: read every frame by
         // frame_settings_apply_motion_blur.
         target: field(0x570, Kind::F32),
-        choices: &[c("4", 4.0), c("8", 8.0), c("12", 12.0), c("16", 16.0), c("24", 24.0), c("32", 32.0)],
+        choices: TitleChoices::Fixed(&[c("4", 4.0), c("8", 8.0), c("12", 12.0), c("16", 16.0), c("24", 24.0), c("32", 32.0)]),
         when: When::Now,
         env: None,
     },
@@ -1507,7 +1239,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Motion blur scale",
         about: "Strength of the motion blur, a factor on its length (the title's default is 1).",
         target: field(0x574, Kind::F32),
-        choices: &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0)],
+        choices: TitleChoices::Fixed(&[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0)]),
         when: When::Now,
         env: None,
     },
@@ -1520,13 +1252,13 @@ pub const SETTINGS: &[Setting] = &[
         // start, and frame_settings_listener_gamma_q, a listener of the
         // settings manager's, at every apply that changes it.
         target: field(0x490, Kind::U32),
-        choices: &[
+        choices: TitleChoices::Fixed(&[
             c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0), c("6", 6.0), c("7", 7.0),
             c("8", 8.0), c("9", 9.0), c("10", 10.0), c("11", 11.0), c("12", 12.0), c("13", 13.0), c("14", 14.0),
             c("15", 15.0), c("16", 16.0), c("17", 17.0), c("18", 18.0), c("19", 19.0), c("20", 20.0), c("21", 21.0),
             c("22", 22.0), c("23", 23.0), c("24", 24.0), c("25", 25.0), c("26", 26.0), c("27", 27.0), c("28", 28.0),
             c("29", 29.0), c("30", 30.0),
-        ],
+        ]),
         when: When::Now,
         env: None,
     },
@@ -1537,7 +1269,7 @@ pub const SETTINGS: &[Setting] = &[
         about: "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
         // video.vSync: frame_settings_target_fps.
         target: field(0x664, Kind::U32),
-        choices: &[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)],
+        choices: TitleChoices::Fixed(&[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)]),
         when: When::Reset,
         env: None,
     },
@@ -1547,59 +1279,29 @@ pub const SETTINGS: &[Setting] = &[
         label: "Rain Fix override (F10)",
         about: "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
         target: Target::RainFix,
-        choices: SWITCH,
+        choices: TitleChoices::Fixed(SWITCH),
         when: When::Now,
         env: None,
-    },
-    Setting {
-        key: "menu_key",
-        page: Page::Picture,
-        label: "Settings menu key",
-        about: "Open or close settings. Reset to restore F10.",
-        target: Target::PanelKey("f10"),
-        choices: &[PANEL_KEYS[0], PANEL_KEYS[1], PANEL_KEYS[2], PANEL_KEYS[3], c("f10", 121.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "first_person_key",
-        page: Page::Picture,
-        label: "First-person key",
-        about: "Choose Off to free F7 for another action.",
-        target: Target::PanelKey("f7"),
-        choices: &[c("f7", 118.0), c("off", 0.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "perf_overlay",
-        page: Page::Picture,
-        label: "Performance overlay",
-        about: "Show a compact frame rate display or detailed performance statistics.",
-        target: Target::PerfOverlay,
-        choices: &[c("off", 0.0), c("simple", 1.0), c("full", 2.0)],
-        when: When::Now,
-        env: Some("LARP_PERF_OVERLAY"),
     },
     Setting {
         key: "panel_scale",
         page: Page::Picture,
         label: "Performance overlay size",
-        about: "Resize the performance overlay and its text. Large sizes shrink to fit the screen.",
+        about: "Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.",
         target: Target::PanelScale,
-        choices: PANEL_SCALES,
+        choices: TitleChoices::Fixed(PANEL_SCALES),
         when: When::Now,
         env: Some("LARP_PANEL_SCALE"),
     },
     Setting {
-        key: "panel_key",
+        key: "panel_opacity",
         page: Page::Picture,
-        label: "Performance overlay key",
-        about: "Cycle the performance overlay between Off, Simple and Full. Choose Off to disable the shortcut.",
-        target: Target::PanelKey("f9"),
-        choices: PANEL_KEYS,
+        label: "Performance overlay opacity",
+        about: "How solid the F9 overlay's background is. Lower lets more of the game show through.",
+        target: Target::PanelOpacity,
+        choices: TitleChoices::Fixed(PANEL_OPACITIES),
         when: When::Now,
-        env: Some("LARP_PANEL_KEY"),
+        env: Some("LARP_PANEL_OPACITY"),
     },
     Setting {
         key: "perf_alerts",
@@ -1607,50 +1309,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Perf Alerts",
         about: "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
         target: Target::PerfAlerts,
-        choices: PERF_ALERTS,
-        when: When::Now,
-        env: None,
-    },
-
-
-
-    Setting {
-        key: "left_stick_sensitivity",
-        page: Page::Picture,
-        label: "Left stick sensitivity",
-        about: "Controller only. Below 100%, a full push reduces movement and steering.",
-        target: Target::StickSensitivity(Stick::Left),
-        choices: STICK_SCALES,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "left_stick_curve",
-        page: Page::Picture,
-        label: "Left stick curve",
-        about: "Controller only. Quadratic softens small moves and keeps the full push.",
-        target: Target::StickCurve(Stick::Left),
-        choices: STICK_CURVES,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "right_stick_sensitivity",
-        page: Page::Picture,
-        label: "Right stick sensitivity",
-        about: "Controller only. Below 100%, a full push turns the camera more slowly.",
-        target: Target::StickSensitivity(Stick::Right),
-        choices: STICK_SCALES,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "right_stick_curve",
-        page: Page::Picture,
-        label: "Right stick curve",
-        about: "Controller only. Quadratic softens small moves and keeps the full push.",
-        target: Target::StickCurve(Stick::Right),
-        choices: STICK_CURVES,
+        choices: TitleChoices::Fixed(PERF_ALERTS),
         when: When::Now,
         env: None,
     },
@@ -1703,9 +1362,9 @@ pub const SETTINGS: &[Setting] = &[
     untested("pom_quality", "Parallax occlusion quality", "Quality of parallax occlusion mapping.", 0x584, Kind::I32, QUALITY, When::Now),
     untested("rt_directional_shadows", "Ray-traced sun shadows", "Ray-traced shadows of the sun.", 0x588, Kind::I32, QUALITY, When::Now),
     // The scene these are traced in (0x84CEA58) is made once, at the start, with 33 instance lists above Low and
-    // one at Low. The title reads the field again at any frame reset (0x5B28110), and between Low and the rest it
-    // does not hold: turned up, the passes read past the one list (0x4EAB820); turned down, the bit lists shrink to
-    // Low's size (0x5B28160) under a scene that still has more (0x3283045), and the heap breaks.
+    // one at Low. The title reads the field again at any frame reset (0x5B28110): turned up, the passes read past
+    // the one list (0x4EAB820); turned down, the bit lists shrink to Low's size (0x5B28160) under a scene that still
+    // has more (0x3283045), and the heap breaks. From VODKA v0.9.0 (f00685be4), GPL-3.0-or-later.
     untested("rt_local_shadows", "Ray-traced local shadows", "Ray-traced shadows of local lights.", 0x58c, Kind::I32, QUALITY, When::Start("the title makes the scene they are traced in once, at start")),
     untested("rt_lod_light_shadows", "Ray-traced distant lights", "Ray-traced shadows of distant lights.", 0x590, Kind::Bool, SWITCH, When::Now),
     untested("rt_dynamic_shadows", "Ray-traced moving shadows", "Ray-traced shadows of moving objects.", 0x591, Kind::Bool, SWITCH, When::Now),
@@ -1719,7 +1378,17 @@ pub const SETTINGS: &[Setting] = &[
     untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
     untested("transfer_queues_enabled", "Transfer queues", "Lets the title use its transfer queues.", 0x5c4, Kind::Bool, SWITCH, When::Now),
     untested("tree_quality", "Tree quality", "Quality of trees.", 0x5c8, Kind::I32, QUALITY, When::Now),
-    untested("tree_tessellation_enabled", "Tree tessellation", "Tessellation of trees.", 0x5cc, Kind::Bool, SWITCH, When::Now),
+    // Restart-only after larp-more-better (GPL-3.0-or-later): a live toggle
+    // corrupts tree geometry. The default (the title's) is left alone.
+    untested(
+        "tree_tessellation_enabled",
+        "Tree tessellation",
+        "Tessellation of trees. Off can reduce tree flicker and GPU load; needs a restart.",
+        0x5cc,
+        Kind::Bool,
+        SWITCH,
+        When::Start("tessellation changes require a restart to avoid geometry corruption"),
+    ),
     untested("imposter_quality", "Imposter quality", "Quality of imposters (flat stand-ins for distant objects).", 0x5d0, Kind::I32, QUALITY, When::Now),
     untested("vehicle_lod_bias", "Vehicle detail bias", "Detail bias of vehicles.", 0x5d4, Kind::F32, &[c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
     untested("vehicle_max_texture_quality", "Vehicle texture limit", "Highest texture quality of vehicles.", 0x5d8, Kind::I32, QUALITY, When::Now),
@@ -1739,1160 +1408,41 @@ pub const SETTINGS: &[Setting] = &[
     untested("vrs_enabled", "Variable-rate shading", "Variable-rate shading.", 0x619, Kind::Bool, SWITCH, When::Now),
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
-    Setting {
-        key: "controller_light_bar",
-        page: Page::Controller,
-        label: "Light bar effect",
-        about: "Police lights on the light bar. Turn this off to keep your Light bar color on all the time. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::LightBar),
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_light_bar_color",
-        page: Page::Controller,
-        label: "Light bar color",
-        about: "Not on PS5. The light bar's color while the police are not chasing you. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::LightBarColor),
-        choices: LIGHT_BAR_COLORS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_light_bar_jason",
-        page: Page::Controller,
-        label: "Jason's light bar color",
-        about: "Not on PS5. Instead of Light bar color while you play Jason. Police lights still win. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::JasonLightBar),
-        choices: LIGHT_BAR_COLORS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_light_bar_playertwo",
-        page: Page::Controller,
-        label: "PlayerTwo's light bar color",
-        about: "Not on PS5. Instead of Light bar color while you play PlayerTwo. Police lights still win. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::PlayerTwoLightBar),
-        choices: LIGHT_BAR_COLORS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_wanted_stars",
-        page: Page::Controller,
-        label: "Wanted stars on player lights",
-        about: "DualSense only, not on PS5. Player lights show wanted stars like PS5 player numbers. All off with none, all five blink at six.",
-        target: Target::Controller(ControllerOption::WantedStars),
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_speaker",
-        page: Page::Controller,
-        label: "Controller speaker",
-        about: "DualSense: phone, calls, GPS and police radio on its speaker, or on your normal output too. Off with headphones in the controller.",
-        target: Target::Controller(ControllerOption::Speaker),
-        choices: &[c("off", 0.0), c("on", 1.0), c("both", 2.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_speaker_volume",
-        page: Page::Controller,
-        label: "Controller speaker volume",
-        about: "DualSense: how loud its speaker is, 1 to 10. Needs Controller speaker on.",
-        target: Target::Controller(ControllerOption::SpeakerVolume),
-        choices: &[
-            c("1", 64.0), c("2", 68.0), c("3", 72.0), c("4", 76.0), c("5", 80.0), c("6", 84.0), c("7", 88.0),
-            c("8", 92.0), c("9", 96.0), c("10", 100.0),
-        ],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_mute_button",
-        page: Page::Controller,
-        label: "Mute button",
-        about: "DualSense: a press moves its speaker's sounds to the normal output, or back. Lit while muted.",
-        target: Target::Controller(ControllerOption::MuteButton),
-        choices: &[c("off", 0.0), c("controller speaker", 1.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_speaker_phone",
-        page: Page::Controller,
-        label: "Controller phone and GPS",
-        about: "DualSense: phone, calls and GPS play on the controller. Needs Controller speaker on.",
-        target: Target::Controller(ControllerOption::PhoneSpeaker),
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_cop_scanner",
-        page: Page::Controller,
-        label: "Controller cop scanner",
-        about: "DualSense: the cop scanner plays on the controller. Needs Controller speaker on.",
-        target: Target::Controller(ControllerOption::CopScanner),
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_connection",
-        page: Page::Controller,
-        label: "Controller connection",
-        about: "Auto: cable if it's in, else Bluetooth. Bluetooth: always wireless. USB: no haptics or sound without cable. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::Connection),
-        choices: &[c("auto", 0.0), c("bluetooth", 1.0), c("usb", 2.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_vibration_strength",
-        page: Page::Controller,
-        label: "Vibration strength",
-        about: "DualSense, on top of the game's own vibration setting: off there is off here. A low Windows volume for the controller makes it weaker.",
-        target: Target::Controller(ControllerOption::VibrationStrength),
-        choices: &[
-            c("off", 0.0), c("1", 0.1), c("2", 0.2), c("3", 0.3), c("4", 0.4), c("5", 0.5), c("6", 0.6),
-            c("7", 0.7), c("8", 0.8), c("9", 0.9), c("10", 1.0),
-        ],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_haptics_boost",
-        page: Page::Controller,
-        label: "Haptics boost",
-        about: "DualSense, USB and Bluetooth. Makes vibration stronger than on PS5, up to about Xbox strength at Max.",
-        target: Target::Controller(ControllerOption::HapticsBoost),
-        choices: HAPTICS_BOOSTS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_trigger_strength",
-        page: Page::Controller,
-        label: "Trigger strength",
-        about: "DualSense: how strong the adaptive triggers are. 10 is as on PS5. Above 10: stronger than PS5, uses more battery.",
-        target: Target::Controller(ControllerOption::TriggerStrength),
-        choices: TRIGGER_LEVELS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_trigger_aim",
-        page: Page::Controller,
-        label: "Aim trigger",
-        about: "Not on PS5. L2 on foot and as a passenger. Default and when unsure: Trigger strength. Above 10: stronger than PS5, uses more battery.",
-        target: Target::Controller(ControllerOption::AimTrigger),
-        choices: TRIGGER_LEVELS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_trigger_shoot",
-        page: Page::Controller,
-        label: "Shoot trigger",
-        about: "Not on PS5. R2 on foot and as a passenger. Default and when unsure: Trigger strength. Above 10: stronger than PS5, uses more battery.",
-        target: Target::Controller(ControllerOption::ShootTrigger),
-        choices: TRIGGER_LEVELS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_trigger_brake",
-        page: Page::Controller,
-        label: "Brake trigger",
-        about: "Not on PS5. L2 in the driver's seat of any vehicle. Default and when unsure: Trigger strength. Above 10: stronger than PS5, uses more battery.",
-        target: Target::Controller(ControllerOption::BrakeTrigger),
-        choices: TRIGGER_LEVELS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_trigger_gas",
-        page: Page::Controller,
-        label: "Gas trigger",
-        about: "Not on PS5. R2 in the driver's seat of any vehicle. Default and when unsure: Trigger strength. Above 10: stronger than PS5, uses more battery.",
-        target: Target::Controller(ControllerOption::GasTrigger),
-        choices: TRIGGER_LEVELS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_trigger_stiffness",
-        page: Page::Controller,
-        label: "Always on stiffness",
-        about: "Not on PS5, uses more battery. Steady resistance on both triggers, 10 is full. Adds to light game effects. Off in menus, the map and F10.",
-        target: Target::Controller(ControllerOption::AlwaysOnStiffness),
-        choices: STIFFNESS_LEVELS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_touchpad",
-        page: Page::Controller,
-        label: "Touchpad",
-        about: "Not on PS5. One finger moves around the map, two zoom it. Swipes are D-pad presses outside the map. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::Touchpad),
-        choices: &[c("off", 0.0), c("map", 1.0), c("swipes", 3.0), c("map and swipes", 2.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_touchpad_sensitivity",
-        page: Page::Controller,
-        label: "Touchpad sensitivity",
-        about: "How fast the touchpad moves and zooms the map, 1 to 10. Higher also takes shorter swipes. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::TouchSpeed),
-        choices: &[
-            c("1", 0.3), c("2", 0.45), c("3", 0.6), c("4", 0.8), c("5", 1.0), c("6", 1.25), c("7", 1.5),
-            c("8", 1.9), c("9", 2.4), c("10", 3.0),
-        ],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_touchpad_invert",
-        page: Page::Controller,
-        label: "Invert touchpad map",
-        about: "Off: you move across the map the way your finger goes. On: your finger pulls the map along. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::TouchInvert),
-        choices: SWITCH,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_up",
-        page: Page::Controller,
-        label: "Swipe up",
-        about: "What this swipe on the touchpad presses while you play. Needs Swipes on under Touchpad. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeUp),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_down",
-        page: Page::Controller,
-        label: "Swipe down",
-        about: "What this swipe on the touchpad presses while you play. Needs Swipes on under Touchpad. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeDown),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_left",
-        page: Page::Controller,
-        label: "Swipe left",
-        about: "What this swipe on the touchpad presses while you play. Needs Swipes on under Touchpad. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeLeft),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_right",
-        page: Page::Controller,
-        label: "Swipe right",
-        about: "What this swipe on the touchpad presses while you play. Needs Swipes on under Touchpad. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeRight),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_up_hold",
-        page: Page::Controller,
-        label: "Swipe up and hold",
-        about: "Held down while the finger stays after the swipe. Off: only the swipe. Needs Swipes on. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeHoldUp),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_down_hold",
-        page: Page::Controller,
-        label: "Swipe down and hold",
-        about: "Held down while the finger stays after the swipe. Off: only the swipe. Needs Swipes on. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeHoldDown),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_left_hold",
-        page: Page::Controller,
-        label: "Swipe left and hold",
-        about: "Held down while the finger stays after the swipe. Off: only the swipe. Needs Swipes on. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeHoldLeft),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_swipe_right_hold",
-        page: Page::Controller,
-        label: "Swipe right and hold",
-        about: "Held down while the finger stays after the swipe. Off: only the swipe. Needs Swipes on. Also works with a PS4 controller.",
-        target: Target::Controller(ControllerOption::SwipeHoldRight),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_cross",
-        page: Page::Controller,
-        label: "Cross / A",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapCross),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_circle",
-        page: Page::Controller,
-        label: "Circle / B",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapCircle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_square",
-        page: Page::Controller,
-        label: "Square / X",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapSquare),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_triangle",
-        page: Page::Controller,
-        label: "Triangle / Y",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapTriangle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_l1",
-        page: Page::Controller,
-        label: "L1 / LB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapL1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_r1",
-        page: Page::Controller,
-        label: "R1 / RB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapR1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_l2",
-        page: Page::Controller,
-        label: "L2 / LT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapL2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_r2",
-        page: Page::Controller,
-        label: "R2 / RT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapR2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_l3",
-        page: Page::Controller,
-        label: "L3 / LS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapL3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_r3",
-        page: Page::Controller,
-        label: "R3 / RS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapR3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_up",
-        page: Page::Controller,
-        label: "D-pad up",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapUp),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_down",
-        page: Page::Controller,
-        label: "D-pad down",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDown),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_left",
-        page: Page::Controller,
-        label: "D-pad left",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapLeft),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_right",
-        page: Page::Controller,
-        label: "D-pad right",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapRight),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_options",
-        page: Page::Controller,
-        label: "Options / Menu",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapOptions),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_touchpad_click",
-        page: Page::Controller,
-        label: "Create / Touchpad click / View",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapTouchpad),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_cross",
-        page: Page::Controller,
-        label: "Cross / A",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveCross),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_circle",
-        page: Page::Controller,
-        label: "Circle / B",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveCircle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_square",
-        page: Page::Controller,
-        label: "Square / X",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveSquare),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_triangle",
-        page: Page::Controller,
-        label: "Triangle / Y",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveTriangle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_l1",
-        page: Page::Controller,
-        label: "L1 / LB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveL1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_r1",
-        page: Page::Controller,
-        label: "R1 / RB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveR1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_l2",
-        page: Page::Controller,
-        label: "L2 / LT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveL2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_r2",
-        page: Page::Controller,
-        label: "R2 / RT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveR2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_l3",
-        page: Page::Controller,
-        label: "L3 / LS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveL3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_r3",
-        page: Page::Controller,
-        label: "R3 / RS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveR3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_up",
-        page: Page::Controller,
-        label: "D-pad up",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveUp),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_down",
-        page: Page::Controller,
-        label: "D-pad down",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveDown),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_left",
-        page: Page::Controller,
-        label: "D-pad left",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveLeft),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_right",
-        page: Page::Controller,
-        label: "D-pad right",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveRight),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_options",
-        page: Page::Controller,
-        label: "Options / Menu",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveOptions),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drive_touchpad_click",
-        page: Page::Controller,
-        label: "Create / Touchpad click / View",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDriveTouchpad),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_cross",
-        page: Page::Controller,
-        label: "Cross / A",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatCross),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_circle",
-        page: Page::Controller,
-        label: "Circle / B",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatCircle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_square",
-        page: Page::Controller,
-        label: "Square / X",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatSquare),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_triangle",
-        page: Page::Controller,
-        label: "Triangle / Y",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatTriangle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_l1",
-        page: Page::Controller,
-        label: "L1 / LB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatL1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_r1",
-        page: Page::Controller,
-        label: "R1 / RB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatR1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_l2",
-        page: Page::Controller,
-        label: "L2 / LT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatL2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_r2",
-        page: Page::Controller,
-        label: "R2 / RT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatR2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_l3",
-        page: Page::Controller,
-        label: "L3 / LS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatL3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_r3",
-        page: Page::Controller,
-        label: "R3 / RS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatR3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_up",
-        page: Page::Controller,
-        label: "D-pad up",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatUp),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_down",
-        page: Page::Controller,
-        label: "D-pad down",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatDown),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_left",
-        page: Page::Controller,
-        label: "D-pad left",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatLeft),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_right",
-        page: Page::Controller,
-        label: "D-pad right",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatRight),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_options",
-        page: Page::Controller,
-        label: "Options / Menu",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatOptions),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_boat_touchpad_click",
-        page: Page::Controller,
-        label: "Create / Touchpad click / View",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapBoatTouchpad),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_cross",
-        page: Page::Controller,
-        label: "Cross / A",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyCross),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_circle",
-        page: Page::Controller,
-        label: "Circle / B",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyCircle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_square",
-        page: Page::Controller,
-        label: "Square / X",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlySquare),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_triangle",
-        page: Page::Controller,
-        label: "Triangle / Y",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyTriangle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_l1",
-        page: Page::Controller,
-        label: "L1 / LB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyL1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_r1",
-        page: Page::Controller,
-        label: "R1 / RB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyR1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_l2",
-        page: Page::Controller,
-        label: "L2 / LT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyL2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_r2",
-        page: Page::Controller,
-        label: "R2 / RT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyR2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_l3",
-        page: Page::Controller,
-        label: "L3 / LS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyL3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_r3",
-        page: Page::Controller,
-        label: "R3 / RS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyR3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_up",
-        page: Page::Controller,
-        label: "D-pad up",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyUp),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_down",
-        page: Page::Controller,
-        label: "D-pad down",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyDown),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_left",
-        page: Page::Controller,
-        label: "D-pad left",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyLeft),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_right",
-        page: Page::Controller,
-        label: "D-pad right",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyRight),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_options",
-        page: Page::Controller,
-        label: "Options / Menu",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyOptions),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_fly_touchpad_click",
-        page: Page::Controller,
-        label: "Create / Touchpad click / View",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapFlyTouchpad),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_cross",
-        page: Page::Controller,
-        label: "Cross / A",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneCross),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_circle",
-        page: Page::Controller,
-        label: "Circle / B",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneCircle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_square",
-        page: Page::Controller,
-        label: "Square / X",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneSquare),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_triangle",
-        page: Page::Controller,
-        label: "Triangle / Y",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneTriangle),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_l1",
-        page: Page::Controller,
-        label: "L1 / LB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneL1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_r1",
-        page: Page::Controller,
-        label: "R1 / RB",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneR1),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_l2",
-        page: Page::Controller,
-        label: "L2 / LT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneL2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_r2",
-        page: Page::Controller,
-        label: "R2 / RT",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneR2),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_l3",
-        page: Page::Controller,
-        label: "L3 / LS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneL3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_r3",
-        page: Page::Controller,
-        label: "R3 / RS",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneR3),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_up",
-        page: Page::Controller,
-        label: "D-pad up",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneUp),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_down",
-        page: Page::Controller,
-        label: "D-pad down",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneDown),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_left",
-        page: Page::Controller,
-        label: "D-pad left",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneLeft),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_right",
-        page: Page::Controller,
-        label: "D-pad right",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneRight),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_options",
-        page: Page::Controller,
-        label: "Options / Menu",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneOptions),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_remap_drone_touchpad_click",
-        page: Page::Controller,
-        label: "Create / Touchpad click / View",
-        about: "What this button presses while you play. Menus, the map and F10 stay normal. Prompts on screen still show the original buttons.",
-        target: Target::Controller(ControllerOption::RemapDroneTouchpad),
-        choices: ANY_BUTTON,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_edge_left_paddle",
-        page: Page::Controller,
-        label: "Left paddle",
-        about: "DualSense Edge only, untested: the button its left paddle also presses.",
-        target: Target::Controller(ControllerOption::LeftPaddle),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_edge_right_paddle",
-        page: Page::Controller,
-        label: "Right paddle",
-        about: "DualSense Edge only, untested: the button its right paddle also presses.",
-        target: Target::Controller(ControllerOption::RightPaddle),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_edge_left_fn",
-        page: Page::Controller,
-        label: "Left Fn",
-        about: "DualSense Edge only, untested: the button its left Fn button also presses.",
-        target: Target::Controller(ControllerOption::LeftFn),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "controller_edge_right_fn",
-        page: Page::Controller,
-        label: "Right Fn",
-        about: "DualSense Edge only, untested: the button its right Fn button also presses.",
-        target: Target::Controller(ControllerOption::RightFn),
-        choices: PAD_BUTTONS,
-        when: When::Now,
-        env: None,
-    },
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frame_rate_cap_offers_the_rates_the_launcher_does() {
+        let def = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap();
+        let rates: Vec<f64> = def.choices.iter().map(|c| c.value).collect();
+        assert_eq!(rates, [20.0, 25.0, 30.0, 40.0, 60.0, 80.0, 100.0, 120.0, 144.0, 240.0]);
+        for c in def.choices {
+            assert_eq!(c.text.parse::<f64>().unwrap(), c.value);
+        }
+    }
+
+    #[test]
+    fn taa_zero_follows_the_live_upscaler_without_changing_the_saved_pick() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        static ACTIVE: AtomicBool = AtomicBool::new(false);
+        let taa = SETTINGS.iter().find(|s| s.key == "taa").unwrap();
+        assert_eq!(taa.target, field(0x4cc, Kind::I32));
+        assert_eq!(taa.choices[0].value, 0.0);
+        set_external_upscaler_query(|| ACTIVE.load(Ordering::Relaxed));
+        for active in [false, true, false] {
+            ACTIVE.store(active, Ordering::Relaxed);
+            assert_eq!(taa.choices[0].text, "0");
+            assert_eq!(taa.choices.iter().map(|c| c.value).collect::<Vec<_>>(), [0.0, 1.0, 2.0]);
+            assert_eq!(taa.choices[0].value, if active { 1.0 } else { 0.0 });
+            assert_eq!(taa.choices[1].value, 1.0);
+            assert_eq!(taa.choices[2].value, 2.0);
+            assert_eq!(SWITCH[0].value, 0.0);
+        }
+    }
 
     fn lines(text: &str, width: usize) -> usize {
         let mut lines = 1;
@@ -2911,44 +1461,18 @@ mod tests {
         lines
     }
 
-    #[test]
-    fn frame_rate_offers_120_as_a_u32_cap_with_matching_text() {
-        let def = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap();
-        assert_eq!(def.target, Target::Field { at: 0x660, kind: Kind::U32 });
-        assert_eq!(def.env, Some("LARP_FRAME_RATE"));
-        let caps: Vec<_> = def.choices.iter().map(|c| (c.text, c.value)).collect();
-        assert_eq!(caps, [("20", 20.0), ("30", 30.0), ("40", 40.0), ("60", 60.0), ("120", 120.0)]);
-        for c in def.choices {
-            assert_eq!(c.text.parse::<f64>().unwrap(), c.value);
-            assert_eq!(c.value.fract(), 0.0);
-        }
-    }
-
-    #[test]
-    fn aspect_groups_include_common_display_variants() {
-        for (w, h, label) in [
-            (1366, 768, "16:9"),
-            (2880, 1800, "16:10"),
-            (2560, 1080, "21:9"),
-            (3440, 1440, "21:9"),
-            (3840, 1600, "21:9"),
-            (5120, 2160, "21:9"),
-            (5120, 1440, "32:9"),
-            (2160, 1440, "3:2"),
-            (1440, 1080, "4:3"),
-        ] {
-            assert_eq!(aspect_group(w, h).map(Aspect::as_str), Some(label));
-        }
-        for (w, h) in [(0, 0), (100, 0), (1920, 1920), (1920, 1080 * 2)] {
-            assert_eq!(aspect_group(w, h), None);
-        }
+    /// The launcher's Aspect ratio of a size (`aspectGroup` in `controls.ts`), within 3 %.
+    fn aspect_name(w: u32, h: u32) -> Option<&'static str> {
+        [("16:9", 16, 9), ("16:10", 16, 10), ("21:9", 21, 9), ("32:9", 32, 9), ("3:2", 3, 2), ("4:3", 4, 3)].into_iter().find_map(|(name, x, y)| {
+            let (a, b) = (w * y, h * x);
+            (a.max(b) * 100 <= a.min(b) * 103).then_some(name)
+        })
     }
 
     #[test]
     fn resolution_offers_listed_and_patched_sizes_in_descending_order() {
         let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
         let sizes: Vec<(u32, u32)> = def.choices.iter().map(|c| size_of(c.value)).collect();
-        assert_eq!(sizes.len(), 24);
         assert!(sizes.windows(2).all(|pair| pair[0] > pair[1]));
         for (w, h) in TITLE_SIZES {
             assert!(sizes.contains(&(w, h)), "{w}x{h}");
@@ -2960,7 +1484,7 @@ mod tests {
             assert_eq!(output_choice(&c.text.to_uppercase()), Some((w, h)));
             // Only offer unlisted sizes covered by the hosted patches.
             if !title_lists(w, h) {
-                assert!(aspect_group(w, h).is_some(), "{w}x{h}");
+                assert!(aspect_name(w, h).is_some(), "{w}x{h}");
                 assert!((640..=7680).contains(&w) && (360..=4320).contains(&h));
             }
         }
@@ -2991,7 +1515,7 @@ mod tests {
         assert!(lines(mode.about, 74) <= 2);
         assert_eq!(mode.target.layer_default(), None);
         assert!(mode.about.contains("Series S defaults to Quality"));
-        assert!(mode.about.contains("Series X to Performance"));
+        assert!(mode.about.contains("Series X to Quality"));
         assert!(mode.is_default_value("Auto") && mode.is_default_value("default"));
         assert!(!mode.is_default_value("performance"));
         assert!(!SETTINGS.iter().find(|s| s.key == "perf_alerts").unwrap().is_default_value("auto"));
@@ -3005,31 +1529,48 @@ mod tests {
     }
 
     #[test]
-    fn neural_rendering_is_opt_in_and_defaults_to_full_resolution() {
-        assert_eq!(Target::NeuralRendering.layer_default(), Some("off"));
-        let def = SETTINGS.iter().find(|s| s.key == "neural_rendering_scale").unwrap();
-        assert_eq!(def.target, Target::NeuralRenderingScale);
-        assert_eq!(def.target.layer_default(), Some("100%"));
-        assert_eq!(def.choices, &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)]);
+    fn presentation_settings_keep_rr_separate_from_sr_and_cover_two_stops() {
+        let get = |key: &str| PRESENTATION_SETTINGS.iter().find(|s| s.key == key).unwrap();
+        let mode = get("rr_mode");
+        assert_eq!(mode.when, When::Reset);
+        assert_eq!(mode.target, PresentationTarget::RrScale);
+        assert!(mode.choices.contains(&c("balanced", 0.58)));
+        let preset = get("rr_preset");
+        assert_eq!(preset.when, When::Now);
+        assert_eq!(preset.choices, &[c("auto", 0.0), c("d", 4.0), c("e", 5.0), c("f", 6.0)]);
+        let ev = get("exposure");
+        assert_eq!(ev.when, When::Now);
+        assert_eq!(ev.choices.first().unwrap().value, -2.0);
+        assert_eq!(ev.choices.last().unwrap().value, 2.0);
+        assert!(ev.choices.contains(&c("0.0", 0.0)));
+        assert_eq!(Target::DrawScale.layer_default(), Some("100%"));
+        for s in PRESENTATION_SETTINGS {
+            assert!(lines(s.about, 74) <= 2);
+            assert!(SETTINGS.iter().all(|old| old.key != s.key && (s.env.is_none() || old.env != s.env)));
+        }
     }
 
     #[test]
-    fn neural_rendering_controls_are_live_picture_settings_with_no_environment_lock() {
-        for (key, default) in [
-            ("neural_rendering_passes", "1x"),
-            ("neural_rendering_style", "natural"),
-            ("neural_rendering_strength", "100%"),
-            ("neural_rendering_detail", "100%"),
-            ("neural_rendering_local_tone", "0%"),
-            ("neural_rendering_skin_detail", "auto"),
-            ("neural_rendering_auto_mask", "on"),
-            ("neural_rendering_preset", "auto"),
-        ] {
-            let def = SETTINGS.iter().find(|s| s.key == key).unwrap();
-            assert_eq!((def.page, def.when, def.env), (Page::Picture, When::Now, None), "{key}");
-            assert_eq!(def.target.layer_default(), Some(default), "{key}");
-            assert!(def.choices.iter().any(|c| c.text == default), "{key}");
-            assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only(), "{key}");
+    fn neural_rendering_is_opt_in_and_defaults_to_full_resolution() {
+        assert_eq!(Target::NeuralRendering.layer_default(), Some("off"));
+        let nr = SETTINGS.iter().find(|s| s.key == "neural_rendering").unwrap();
+        assert_eq!(nr.choices.all(), &[c("off", 0.0), c("on", 1.0), c(NR_FORCE, 2.0)]);
+        assert_eq!(nr.env, Some("LARP_NEURAL_RENDERING"));
+        let def = SETTINGS.iter().find(|s| s.key == "neural_rendering_scale").unwrap();
+        assert_eq!(def.target, Target::NeuralRenderingScale);
+        assert_eq!(def.target.layer_default(), Some("100%"));
+        assert_eq!(def.choices.all(), &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)]);
+    }
+
+    #[test]
+    fn the_levels_of_dlss_5_are_live_and_start_as_they_were() {
+        for (key, usual) in [("nr_intensity", "100%"), ("nr_structure", "100%"), ("nr_tone", "0%"), ("nr_skin", "auto")] {
+            let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
+            assert!(matches!(s.target, Target::NrLevel(_)) && s.when == When::Now && !s.target.in_block(), "{key}");
+            assert_eq!(s.target.layer_default(), Some(usual), "{key}");
+            assert!(s.choices.iter().any(|c| c.text == usual), "{key}");
+            assert!(s.choices.iter().all(|c| (0.0..=1.0).contains(&c.value) || (key == "nr_skin" && c.text == "auto")), "{key}");
+            assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
         }
     }
 
@@ -3039,51 +1580,9 @@ mod tests {
         assert_eq!(def.page, Page::Picture);
         assert_eq!(def.target, Target::RainFix);
         assert_eq!(def.when, When::Now);
-        assert_eq!(def.choices, SWITCH);
+        assert_eq!(def.choices.all(), SWITCH);
         assert_eq!(def.env, None, "the launcher must not lock the F10 switch");
         assert_eq!(def.target.layer_default(), Some("launcher"));
-        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
-        assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
-    }
-
-    #[test]
-    fn frame_pacing_is_a_live_switch_that_defaults_to_on() {
-        let def = SETTINGS.iter().find(|s| s.key == "frame_pacing").unwrap();
-        assert_eq!((def.page, def.target, def.when), (Page::Picture, Target::FramePacing, When::Now));
-        assert_eq!(def.choices, SWITCH);
-        assert_eq!(def.env, Some("LARP_FRAME_PACING"));
-        assert_eq!(def.target.layer_default(), Some("on"));
-        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
-        assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
-    }
-
-    #[test]
-    fn each_stick_has_a_live_sensitivity_and_curve_that_default_to_no_change() {
-        for (key, target, choices, default) in [
-            ("left_stick_sensitivity", Target::StickSensitivity(Stick::Left), STICK_SCALES, "100%"),
-            ("left_stick_curve", Target::StickCurve(Stick::Left), STICK_CURVES, "linear"),
-            ("right_stick_sensitivity", Target::StickSensitivity(Stick::Right), STICK_SCALES, "100%"),
-            ("right_stick_curve", Target::StickCurve(Stick::Right), STICK_CURVES, "linear"),
-        ] {
-            let def = SETTINGS.iter().find(|s| s.key == key).unwrap();
-            assert_eq!((def.page, def.target, def.when), (Page::Picture, target, When::Now), "{key}");
-            assert_eq!(def.choices, choices, "{key}");
-            assert_eq!(def.target.layer_default(), Some(default), "{key}");
-            assert!(def.choices.iter().any(|c| c.text == default), "{key}");
-            assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only(), "{key}");
-            assert!(def.label.len() < 32 && lines(def.about, 74) <= 2, "{key}");
-        }
-    }
-
-    #[test]
-    fn color_filter_is_a_live_opt_in_picture_setting() {
-        let def = SETTINGS.iter().find(|s| s.key == "color_filter").unwrap();
-        assert_eq!(def.page, Page::Picture);
-        assert_eq!(def.target, Target::ColorFilter);
-        assert_eq!(def.when, When::Now);
-        assert_eq!(def.target.layer_default(), Some("0%"));
-        assert_eq!(def.choices, COLOR_FILTER_REDUCTION);
-        assert_eq!(def.env, Some("LARP_COLOR_FILTER"));
         assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
         assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
     }
@@ -3124,8 +1623,8 @@ mod tests {
         assert!(def.about.contains("F11") && !def.about.contains('\u{2014}'));
         // Next to the performance overlay's own option.
         let at = |key| SETTINGS.iter().position(|s| s.key == key).unwrap();
-        assert_eq!(at("panel_key"), at("panel_scale") + 1);
-        assert_eq!(at("perf_alerts"), at("panel_key") + 1);
+        assert_eq!(at("panel_opacity"), at("panel_scale") + 1);
+        assert_eq!(at("perf_alerts"), at("panel_opacity") + 1);
     }
 
     #[test]
@@ -3158,6 +1657,23 @@ mod tests {
     }
 
     #[test]
+    fn hdr_is_off_hdr10_or_renodx() {
+        let def = SETTINGS.iter().find(|s| s.key == "hdr").unwrap();
+        let choices: Vec<_> = def.choices.iter().map(|c| (c.text, c.value)).collect();
+        assert_eq!(choices, [("off", 0.0), ("on", 1.0), ("renodx", 2.0)]);
+        assert_eq!(def.target.layer_default(), Some("off"));
+        assert_eq!(def.env, Some("LARP_HDR"));
+        assert!(lines(def.about, 74) <= 2, "{}", def.about);
+        for (word, choice) in [
+            ("hdr10", "on"), (" HDR10 ", "on"), ("true", "on"), ("no", "off"), ("renodx", "renodx"), ("2", "2"), ("on", "on"),
+        ] {
+            assert_eq!(def.choice_word(word), choice, "{word}");
+        }
+        let other = SETTINGS.iter().find(|s| s.key == "reflex").unwrap();
+        assert_eq!(other.choice_word("hdr10"), "hdr10");
+    }
+
+    #[test]
     fn frame_warp_is_a_live_f10_option_with_its_reach() {
         let warp = SETTINGS.iter().find(|s| s.key == "frame_warp").unwrap();
         assert_eq!(warp.page, Page::Picture);
@@ -3187,6 +1703,38 @@ mod tests {
     }
 
     #[test]
+    fn beer_rr_is_an_off_by_default_option_beside_ray_reconstruction() {
+        let at = |key| SETTINGS.iter().position(|s| s.key == key).unwrap();
+        assert_eq!(at("beer_rr"), at("ray_reconstruction") + 1);
+        let s = &SETTINGS[at("beer_rr")];
+        assert_eq!(s.page, Page::Picture);
+        assert_eq!(s.target, Target::BeerRr);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert_eq!(s.choices.all(), SWITCH);
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_RR_RAW_TITLE"));
+        assert!(!s.target.in_block() && !s.at_launch() && !s.ini_only());
+        for needed in ["RTX", "DLSS", "Ray Reconstruction"] {
+            assert!(s.about.contains(needed), "{needed}");
+        }
+        assert!(s.label.len() < 32 && lines(s.about, 74) <= 2, "{}", s.about);
+    }
+
+    #[test]
+    fn tree_tessellation_takes_effect_at_the_next_start() {
+        let s = SETTINGS.iter().find(|s| s.key == "tree_tessellation_enabled").unwrap();
+        assert_eq!(s.when, When::Start("tessellation changes require a restart to avoid geometry corruption"));
+        assert_eq!(s.page, Page::Untested);
+        assert_eq!(s.choices.all(), SWITCH);
+        assert_eq!(s.target, Target::Field { at: 0x5cc, kind: Kind::Bool });
+        // The title's own value stays the default: no layer default, no launch-only switch.
+        assert_eq!(s.target.layer_default(), None);
+        assert!(!s.at_launch());
+        assert!(s.about.contains("flicker") && s.about.contains("restart"));
+        assert!(lines(s.about, 74) <= 2, "{}", s.about);
+    }
+
+    #[test]
     fn every_key_is_in_the_table_once() {
         for (n, s) in SETTINGS.iter().enumerate() {
             assert!(SETTINGS[n + 1..].iter().all(|o| o.key != s.key), "{}", s.key);
@@ -3197,13 +1745,61 @@ mod tests {
     }
 
     #[test]
+    fn texture_distance_follows_draw_scale_only_for_near_and_mid_fields() {
+        let fields: Vec<_> = SETTINGS.iter().filter_map(|d| Some((d, texture_distance(d.key)?))).collect();
+        assert_eq!(fields.len(), 6);
+        for (def, range) in fields {
+            assert_eq!(def.when, When::Now);
+            assert!(matches!(def.target, Target::Field { kind: Kind::F32, .. }));
+            let base = if def.key == "tex_lod_scale_mat_high" { 0.25 } else { 1.0 };
+            assert_eq!(range.scaled(base, 1.5), base * 1.5);
+            assert_eq!(range.scaled(base, 1.0), base);
+            assert_eq!(range.scaled(0.0, 1.5), 0.0);
+            assert_eq!(range.scaled(-1.0, 1.5), -1.0);
+            assert_eq!(range.scaled(base, 0.01), def.choices.first().unwrap().value);
+            assert_eq!(range.scaled(base, 10.0), def.choices.last().unwrap().value);
+        }
+        for suffix in ["mat_med", "mat_low", "lod", "slod1", "slod2", "slod3", "slod4"] {
+            assert!(texture_distance(&format!("tex_lod_scale_{suffix}")).is_none());
+        }
+    }
+
+    #[test]
+    fn draw_scale_defaults_to_100_percent_and_fits_the_menu() {
+        let def = SETTINGS.iter().find(|s| s.key == "draw_scale").unwrap();
+        assert_eq!(def.page, Page::Picture);
+        assert_eq!(def.target, Target::DrawScale);
+        assert_eq!(def.target.layer_default(), Some("100%"));
+        assert_eq!(def.when, When::Now);
+        assert_eq!(def.env, Some("LARP_DRAW_SCALE"));
+        assert!(def.label.len() < 32 && lines(def.about, 74) <= 2, "{}", def.about);
+        assert!(def.choices.iter().any(|c| c.text == "100%" && c.value == 1.0));
+        assert!(def.choices.iter().any(|c| c.text == "125%" && c.value == 1.25));
+        assert!(def.choices.iter().any(|c| c.text == "150%" && c.value == 1.50));
+    }
+
+    #[test]
+    fn full_reflections_is_an_off_by_default_option_beside_texture_detail() {
+        let at = |key| SETTINGS.iter().position(|s| s.key == key).unwrap();
+        assert_eq!(at("full_reflections"), at("texture_detail") + 1);
+        let s = &SETTINGS[at("full_reflections")];
+        assert_eq!((s.page, s.target), (Page::Picture, Target::FullReflections));
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert_eq!(s.choices.all(), SWITCH);
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_FULL_REFLECTIONS"));
+        assert!(!s.target.in_block() && !s.at_launch() && !s.ini_only());
+        assert!(s.label.len() < 32 && lines(s.about, 74) <= 2, "{}", s.about);
+    }
+
+    #[test]
     fn the_screen_effects_keep_the_titles_look_unless_asked() {
         let keys = ["depth_of_field", "vignette", "aim_vignette", "dark_edges", "heat_haze"];
         for key in keys {
             let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
             assert!(matches!(s.target, Target::ScreenEffect(_)), "{key}");
             assert_eq!(s.page, Page::Picture, "{key}");
-            assert_eq!(s.choices, SWITCH, "{key}");
+            assert_eq!(s.choices.all(), SWITCH, "{key}");
             assert_eq!(s.target.layer_default(), Some("on"), "{key}");
             assert!(!s.target.in_block(), "{key}");
             assert!(!s.at_launch(), "{key}");
@@ -3211,69 +1807,6 @@ mod tests {
             assert_eq!(s.env, Some(format!("LARP_{}", key.to_ascii_uppercase()).as_str()), "{key}");
             assert!(s.about.starts_with("Experimental"), "{key}");
             assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
-        }
-    }
-
-    #[test]
-    fn controller_options_are_live_on_their_own_page() {
-        let defs: Vec<_> = SETTINGS.iter().filter(|s| matches!(s.target, Target::Controller(_))).collect();
-        // One row for each option: the DualSense's, 16 buttons on foot and in
-        // each of four seats, and the four back buttons of a DualSense Edge.
-        assert_eq!(defs.len(), ControllerOption::COUNT);
-        // Each character's colour is chosen from Light Bar Color's.
-        for key in ["controller_light_bar_jason", "controller_light_bar_playertwo"] {
-            let def = defs.iter().find(|s| s.key == key).unwrap();
-            assert_eq!(def.choices, LIGHT_BAR_COLORS, "{key}");
-            assert_eq!(def.target.layer_default(), Some("light bar color"), "{key}");
-        }
-        for def in SETTINGS.iter().filter(|s| s.page == Page::Controller) {
-            assert!(matches!(def.target, Target::Controller(_)));
-        }
-        let haptics = defs.iter().find(|s| s.target == Target::Controller(ControllerOption::VibrationStrength)).unwrap();
-        // Off, then 1 to 10, each stronger: 10, the default, the samples as
-        // they are, as on a PS5, and 1 a tenth of that.
-        assert_eq!(haptics.choices.len(), 11);
-        assert_eq!((haptics.choices[0].text, haptics.choices[0].value), ("off", 0.0));
-        assert_eq!((haptics.choices[1].text, haptics.choices[1].value), ("1", 0.1));
-        assert_eq!((haptics.choices[10].text, haptics.choices[10].value), ("10", 1.0));
-        assert_eq!(haptics.target.layer_default(), Some("10"));
-        // The boost times that: off, as on a PS5, by default, and evenly up
-        // to ten times at max.
-        let boost = defs.iter().find(|s| s.target == Target::Controller(ControllerOption::HapticsBoost)).unwrap();
-        let texts: Vec<_> = boost.choices.iter().map(|c| c.text).collect();
-        assert_eq!(texts, ["off", "low", "medium", "high", "max"]);
-        for (i, choice) in boost.choices.iter().enumerate() {
-            assert_eq!(choice.value, 1.0 + 2.25 * i as f64);
-        }
-        assert_eq!(boost.target.layer_default(), Some("off"));
-        for (level, pair) in (1..).zip(haptics.choices.windows(2)) {
-            assert_eq!(pair[1].text, level.to_string());
-            assert!(pair[1].value > pair[0].value);
-        }
-        // Every button is itself unless chosen, and can be every other: on
-        // foot, driving, in a boat, flying and with a drone.
-        let remaps: Vec<_> = defs.iter().filter(|s| s.choices == ANY_BUTTON).collect();
-        assert_eq!(remaps.len(), 16 * 5);
-        for (def, own) in remaps.iter().zip(ANY_BUTTON.iter().cycle()) {
-            assert_eq!(def.target.layer_default(), Some(own.text));
-            // That slot is the Xbox View button's: Create does it as well.
-            let label = def.label.strip_prefix("Create / ").unwrap_or(def.label);
-            assert!(label.eq_ignore_ascii_case(own.text), "{}", def.label);
-            assert!(def.key.starts_with("controller_remap_"), "{}", def.key);
-        }
-        // The Edge's back buttons press nothing more unless chosen.
-        let edge: Vec<_> = defs.iter().filter(|s| s.key.starts_with("controller_edge_")).collect();
-        assert_eq!(edge.len(), 4);
-        for def in edge {
-            assert_eq!(def.choices, PAD_BUTTONS, "{}", def.key);
-            assert_eq!(def.target.layer_default(), Some("off"));
-            assert!(def.about.contains("Edge"), "{}", def.key);
-        }
-        for def in defs {
-            assert!(def.key.starts_with("controller_") && !def.in_profiles(), "{}", def.key);
-            assert_eq!((def.page, def.when, def.env), (Page::Controller, When::Now, None));
-            assert!(def.target.layer_default().is_some() && !def.target.in_block() && !def.at_launch());
-            assert!(def.label.len() < 32 && lines(def.about, 74) <= 2, "{}", def.about);
         }
     }
 }

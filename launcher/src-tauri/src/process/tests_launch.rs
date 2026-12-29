@@ -30,8 +30,8 @@ fn playtest_migrates_legacy_launch_settings_like_gui_without_saving() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let mut cfg = shader_config(root);
-        fs::write(&cfg.paths.larp_exe, b"fixture").unwrap();
         cfg.paths.larp_exe = root.join("larp.exe");
+        fs::write(&cfg.paths.larp_exe, b"fixture").unwrap();
         cfg.launch.rt = "off".into();
         cfg.launch.subrender_workers = workers;
         cfg.launch.rain_fix = false;

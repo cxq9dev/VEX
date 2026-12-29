@@ -255,8 +255,6 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         &[
             "prepare-shaders",
             "@/game $ 雪",
-            "--console",
-            "series-x",
             "--prepare-mode",
             "balanced",
         ],
@@ -318,8 +316,6 @@ fn prepare_and_legacy_translate_argv_and_environment() {
             &[
                 "prepare-shaders",
                 "@/game $ 雪",
-                "--console",
-                "series-s",
                 "--pipelines",
             ][..],
             basic(),
@@ -327,7 +323,7 @@ fn prepare_and_legacy_translate_argv_and_environment() {
         (
             "fast",
             false,
-            &["prepare-shaders", "@/game $ 雪", "--console", "series-s"],
+            &["prepare-shaders", "@/game $ 雪"],
             basic(),
         ),
         (
@@ -336,8 +332,6 @@ fn prepare_and_legacy_translate_argv_and_environment() {
             &[
                 "prepare-shaders",
                 "@/game $ 雪",
-                "--console",
-                "series-s",
                 "--prepare-mode",
                 "balanced",
             ],
@@ -369,8 +363,6 @@ fn prepare_and_legacy_translate_argv_and_environment() {
         &[
             "prepare-shaders",
             "@/game $ 雪",
-            "--console",
-            "series-s",
             "--prepare-mode",
             "balanced",
         ],

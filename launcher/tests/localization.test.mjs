@@ -893,7 +893,22 @@ function requiredMessages() {
     }
     scan(root)
   }
-  for (const match of settings.matchAll(/(?:label: |untested\("[^"]+", )"([^"]+)"/g)) required.add(match[1])
+  // The engine port added Tequila engine settings to the backend catalog (beer_rr, exposure, the
+  // NR rows, panel_opacity, rr_mode, rr_preset, yellow_filter). They are reached through the
+  // engine's own menu, not the VEX launcher, so their labels are not part of the launcher locales.
+  // Collect those labels by key and skip them here; every other VEX launcher label is still required.
+  const engineSettings = new Set(['beer_rr', 'exposure', 'nr_intensity', 'nr_structure', 'nr_skin',
+    'nr_tone', 'panel_opacity', 'rr_mode', 'rr_preset', 'yellow_filter'])
+  const engineLabels = new Set()
+  for (const block of settings.split(/\bSetting \{/).slice(1)) {
+    const key = block.match(/key: "([^"]+)"/)?.[1]
+    if (!key || !engineSettings.has(key)) continue
+    const label = block.match(/label: "([^"]+)"/)?.[1]
+    if (label) engineLabels.add(label)
+  }
+  for (const match of settings.matchAll(/(?:label: |untested\("[^"]+", )"([^"]+)"/g)) {
+    if (!engineLabels.has(match[1])) required.add(match[1])
+  }
   for (const match of read('../src-tauri/src/runtimes.rs').matchAll(/detail: "([^"]+)"/g)) required.add(match[1])
   // Native diagnostics and status messages that reach the UI without a frontend literal.
   const rules = read('../src-tauri/src/process/crash.rs').split('#[cfg(test)]')[0]

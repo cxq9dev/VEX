@@ -130,6 +130,27 @@ pub enum Target {
     TrafficDensity,
     /// Live reduction of the picture's yellow cast (`larp_gpu::color_filter`).
     ColorFilter,
+    /// Beer RR reflections: sharper on water, wet roads, glass and cars
+    /// (`larp_gpu`): 0 off, 1 on. Needs an RTX card, DLSS and Ray Reconstruction.
+    BeerRr,
+    /// Scene exposure in stops (EV), SDR or HDR10: 0 leaves the picture unchanged.
+    Exposure,
+    /// How strongly DLSS 5 changes the picture (NR intensity): 0% as it was to 100% full.
+    NrIntensity,
+    /// How much DLSS 5 works on fine detail (NR local structure): lower is softer.
+    NrStructure,
+    /// The same as NR local structure, for skin alone: auto leaves it to NVIDIA's model.
+    NrSkin,
+    /// How much DLSS 5 lightens and darkens parts of the picture (NR local tone): 0% the game's own lighting.
+    NrTone,
+    /// How solid the performance overlay's background is: lower lets more of the game show through.
+    PanelOpacity,
+    /// Render scale while DLSS Ray Reconstruction is active: default follows Upscaler mode.
+    RrMode,
+    /// The DLSS Ray Reconstruction model preset: auto uses F, and E with an older driver.
+    RrPreset,
+    /// How much of the game's warm yellow-green tint stays: 100% the game's own look, 0% none.
+    YellowFilter,
     /// Performance overlay size relative to the monitor's text scale.
     PanelScale,
     /// Host virtual key for cycling the performance overlay. Zero disables it.
@@ -233,6 +254,16 @@ impl Target {
             Target::PerfAlerts => Some("auto"),
             Target::PerfOverlay => Some("off"),
             Target::ColorFilter => Some("0%"),
+            Target::BeerRr => Some("off"),
+            Target::Exposure => Some("0.0"),
+            Target::NrIntensity => Some("100%"),
+            Target::NrStructure => Some("100%"),
+            Target::NrSkin => Some("auto"),
+            Target::NrTone => Some("0%"),
+            Target::PanelOpacity => Some("100%"),
+            Target::RrMode => Some("native"),
+            Target::RrPreset => Some("auto"),
+            Target::YellowFilter => Some("100%"),
             Target::StickCurve(_) => Some("linear"),
             Target::DrawScale
             | Target::CrowdDensity
@@ -282,6 +313,16 @@ impl Target {
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::ColorFilter
+            | Target::BeerRr
+            | Target::Exposure
+            | Target::NrIntensity
+            | Target::NrStructure
+            | Target::NrSkin
+            | Target::NrTone
+            | Target::PanelOpacity
+            | Target::RrMode
+            | Target::RrPreset
+            | Target::YellowFilter
             | Target::PanelScale
             | Target::RainFix
             | Target::PanelKey(_)
@@ -734,6 +775,38 @@ macro_rules! numbers {
 
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 
+/// Levels of DLSS 5's model (NR intensity, structure, tone): 0% to 100% in 5% steps.
+const NR_LEVELS: &[Choice] = &[
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+/// NR skin structure: auto (NVIDIA's model) then 0% to 100% in 5% steps.
+const NR_SKIN: &[Choice] = &[
+    c("auto", -1.0),
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+/// Performance overlay opacity levels.
+const PANEL_OPACITIES: &[Choice] = &[
+    c("30%", 0.30), c("50%", 0.50), c("65%", 0.65), c("80%", 0.80), c("90%", 0.90), c("100%", 1.0),
+];
+/// Percent levels 0% to 100% in 5% steps (yellow filter).
+const PERCENT: &[Choice] = &[
+    c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
+    c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
+    c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+/// Ray Reconstruction render scale while DLSS RR is active.
+const RR_MODES: &[Choice] = &[
+    c("native", 1.0),
+    c("quality", 2.0 / 3.0),
+    c("balanced", 0.58),
+    c("performance", 0.5),
+    c("ultra performance", 1.0 / 3.0),
+];
+
 /// Haptics Boost's levels, times Vibration Strength: off is as on a PS5, max
 /// ten times that, as far as the controller goes without buzz or engine
 /// sound, and the others evenly between.
@@ -914,6 +987,110 @@ const fn untested(
 /// the title's own menu starts from, and the filmic switch (no effect on
 /// the picture was measured).
 pub const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "beer_rr",
+        page: Page::Picture,
+        label: "Max Ray Tracing",
+        about: "Beer RR reflections: sharper on water, wet roads, glass and cars. Needs an RTX card, DLSS and Ray Reconstruction.",
+        target: Target::BeerRr,
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_RR_RAW_TITLE"),
+    },
+    Setting {
+        key: "exposure",
+        page: Page::Picture,
+        label: "Exposure (EV)",
+        about: "Adjust scene brightness in SDR or HDR10. Zero leaves the picture unchanged.",
+        target: Target::Exposure,
+        choices: &[
+            c("-2.0", -2.0), c("-1.5", -1.5), c("-1.0", -1.0), c("-0.75", -0.75),
+            c("-0.5", -0.5), c("-0.25", -0.25), c("0.0", 0.0), c("+0.25", 0.25),
+            c("+0.5", 0.5), c("+0.75", 0.75), c("+1.0", 1.0), c("+1.5", 1.5), c("+2.0", 2.0),
+        ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_intensity",
+        page: Page::Picture,
+        label: "NR Intensity",
+        about: "How strongly DLSS 5 changes the picture. 100% is its full effect, 0% leaves the picture as it was.",
+        target: Target::NrIntensity,
+        choices: NR_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_structure",
+        page: Page::Picture,
+        label: "NR Local Structure",
+        about: "How much DLSS 5 works on fine detail such as textures, edges and hair. Lower is softer. Skin has its own row.",
+        target: Target::NrStructure,
+        choices: NR_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_skin",
+        page: Page::Picture,
+        label: "NR Skin Structure",
+        about: "The same as NR Local Structure, for skin alone. Auto leaves it to NVIDIA's model.",
+        target: Target::NrSkin,
+        choices: NR_SKIN,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_tone",
+        page: Page::Picture,
+        label: "NR Local Tone",
+        about: "How much DLSS 5 lightens and darkens parts of the picture. 0% leaves that to the game's own lighting.",
+        target: Target::NrTone,
+        choices: NR_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "panel_opacity",
+        page: Page::Picture,
+        label: "Performance overlay opacity",
+        about: "How solid the F9 overlay's background is. Lower lets more of the game show through.",
+        target: Target::PanelOpacity,
+        choices: PANEL_OPACITIES,
+        when: When::Now,
+        env: Some("LARP_PANEL_OPACITY"),
+    },
+    Setting {
+        key: "rr_mode",
+        page: Page::Picture,
+        label: "Ray Reconstruction mode",
+        about: "Render scale while DLSS Ray Reconstruction is active. Default follows Upscaler mode.",
+        target: Target::RrMode,
+        choices: RR_MODES,
+        when: When::Reset,
+        env: Some("LARP_DLSS_RR_SCALE"),
+    },
+    Setting {
+        key: "rr_preset",
+        page: Page::Picture,
+        label: "Ray Reconstruction preset",
+        about: "Choose D, E or F. Auto uses F, and E with an NVIDIA driver older than 580.",
+        target: Target::RrPreset,
+        choices: &[c("auto", 0.0), c("d", 4.0), c("e", 5.0), c("f", 6.0)],
+        when: When::Now,
+        env: Some("LARP_DLSS_RR_PRESET"),
+    },
+    Setting {
+        key: "yellow_filter",
+        page: Page::Picture,
+        label: "Yellow filter",
+        about: "How much of the game's warm yellow-green tint stays. 100% is the game's own look, 0% has none. (1.0.2.1)",
+        target: Target::YellowFilter,
+        choices: PERCENT,
+        when: When::Now,
+        env: Some("LARP_YELLOW_FILTER"),
+    },
     Setting {
         key: "resolution",
         page: Page::Picture,

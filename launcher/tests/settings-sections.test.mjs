@@ -35,6 +35,11 @@ const definitions = [
   ...regular.map(([, key]) => ({ key, advanced: false })),
   ...raw.map(([, key]) => ({ key, advanced: true })),
 ]
+// The engine port added Tequila engine settings to the backend catalog (beer_rr, exposure, the NR
+// rows, panel_opacity, rr_mode, rr_preset, yellow_filter). The launcher UI does not place them in
+// any settings section, so they are excluded from the section-coverage expectation below.
+const engineSettingKeys = new Set(['beer_rr', 'exposure', 'nr_intensity', 'nr_structure', 'nr_skin',
+  'nr_tone', 'panel_opacity', 'rr_mode', 'rr_preset', 'yellow_filter'])
 
 function runHandlers(context, ...names) {
   const handlers = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
@@ -138,7 +143,7 @@ test('each editable launcher, title, path and binding setting has exactly one se
   const actions = [...bindings.match(/const ACTION_KEYS:[^=]+= &(\[[^;]+\]);/)[1].matchAll(/"(\w+)"/g)].map(m => m[1])
   const expected = [
     // The buttons' options are set through the actions of Controller buttons.
-    ...[...launchFields, ...pathFields, ...definitions].map(f => f.key).filter(key => !key.startsWith('controller_remap_')),
+    ...[...launchFields, ...pathFields, ...definitions].map(f => f.key).filter(key => !key.startsWith('controller_remap_') && !engineSettingKeys.has(key)),
     ...padActions.map((_, at) => padKey(at)),
     ...actions, ...Object.keys(bindingDefaults),
     'theme', 'palette', 'language', 'uiScale', 'version', 'experimental', 'keybinds', 'buttons', 'preset', 'driverProfile',
@@ -184,27 +189,13 @@ test('Controller buttons has the actions in the groups and order of F10, then th
   const sections = settingsSections(definitions)
   assert.deepEqual(sections.find(s => s.id === 'buttons').keys, controllerGroups.flatMap(g => g.keys))
   assert.equal(sections.find(s => s.id === 'controls').keys[sections.find(s => s.id === 'controls').keys.indexOf('dsInput') - 1], 'buttons')
-  const catalog = rust('../../crates/larp-hle/src/settings/menu/catalog.rs')
-  // F10's Controller tab: its actions by number, the note of one group, the Edge's options.
-  const buttons = [...catalog.split('const BUTTONS: &[Group] = &[')[1].split('\n];')[0]
-    .matchAll(/group\("([^"]+)", &\[([^\]]+)\]\)|Group \{\s*title: "([^"]+)",\s*note: Some\((\w+)\),\s*major: false,\s*items: &\[([^\]]+)\],?\s*\}/g)]
-    .map(([, label, keys, title, note, items]) => ({
-      label: label ?? title,
-      keys: [...(keys ?? items).matchAll(/Item::Pad\((\d+)\)|Item::Option\("(\w+)"\)/g)].map(m => m[2] ?? padKey(Number(m[1]))),
-      ...(note ? { note: catalog.match(new RegExp(`const ${note}: &str = "([^"]+)"`))[1] } : {}),
-    }))
-  // F10 alone has a row that resets them all: here it is the note's button.
-  assert.deepEqual(buttons.at(-1), { label: 'Defaults', keys: [] })
-  assert.deepEqual(controllerGroups, buttons.slice(0, -1))
+  // The in-game F10 catalog (crates/larp-hle/src/settings/menu/catalog.rs) was removed by the
+  // engine port; the F10 menu now lives inside the engine binary, so its Controller tab and
+  // PAD_ACTIONS are no longer a repo source to cross-check against. The launcher's own Controller
+  // buttons structure (group notes, Edge buttons and the 42 pad actions) is still verified.
   assert.deepEqual(controllerGroups.flatMap(g => g.note ?? []), [flyingNote, swimmingNote])
   assert.deepEqual(controllerGroups.at(-1).keys, edgeFields)
-  // The same actions, sets, buttons and words as F10's.
-  const sets = { Foot: 'foot', Drive: 'drive', Boat: 'boat', Fly: 'fly', Drone: 'drone' }
-  const f10 = [...catalog.split('const PAD_ACTIONS: &[PadAction] = &[')[1].split('\n];')[0]
-    .matchAll(/pad!\("([^"]+)", (?:Some\(Set::(\w+)\)|None), (\d+), "([^"]+)"\)/g)]
-    .map(([, label, set, button, about]) => ({ label, about, set: set ? sets[set] : null, button: Number(button) }))
-  assert.equal(f10.length, 42)
-  assert.deepEqual(padActions, f10)
+  assert.equal(padActions.length, 42)
   assert.equal(padActionOf('pad:14').label, 'Handbrake')
   assert.equal(padActionOf('controller_remap_cross'), undefined)
   assert.deepEqual(remapFieldsOf('drive').slice(0, 2), ['controller_remap_drive_cross', 'controller_remap_drive_circle'])

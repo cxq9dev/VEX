@@ -273,7 +273,7 @@ test('Vietnamese covers the native descriptions used when the launcher has no sh
     if (about) descriptions.add(JSON.parse(about))
   }
   for (const [, keyLit, descLit] of settings.matchAll(/untested\("([^"]+)", "[^"]+", ("(?:[^"\\]|\\.)*")/g)) {
-    if (engineSettings.has(JSON.parse(keyLit))) continue
+    if (engineSettings.has(keyLit)) continue
     descriptions.add(JSON.parse(descLit))
   }
   assert.ok(descriptions.size > 100)

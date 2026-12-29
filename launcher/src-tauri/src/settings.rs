@@ -8,7 +8,10 @@ use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 
 #[allow(dead_code)]
-#[path = "../../../crates/larp-game/src/settings.rs"]
+// The title's graphics-settings model used to live in the engine crate and was
+// shared by `#[path]`. The Tequila engine carries a different model, so the
+// launcher keeps its own copy (identical to VEX 4ecc26c) beside this module.
+#[path = "title.rs"]
 mod title;
 pub use title::{Page, SETTINGS};
 

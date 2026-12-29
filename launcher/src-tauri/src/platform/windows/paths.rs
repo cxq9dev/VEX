@@ -43,6 +43,10 @@ pub fn initial(base: &Path) -> Config {
         .filter(|dir| !dir.as_os_str().is_empty())
         .flat_map(|dir| {
             [
+                // Tequila is the engine VEX now runs; it wins over any legacy
+                // Vodka `vex.exe`/`larp.exe` left beside the launcher.
+                dir.join("tequila.exe"),
+                dir.join("bin").join("tequila.exe"),
                 dir.join("vex.exe"),
                 dir.join("bin").join("vex.exe"),
                 dir.join("larp.exe"),

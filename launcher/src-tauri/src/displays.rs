@@ -5,7 +5,10 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::async_runtime;
 
-#[path = "../../../crates/larp-gpu/src/gamedisplay.rs"]
+// The display-placement rules used to live in the engine crate and were shared
+// by `#[path]`. The Tequila engine no longer carries that file, so the launcher
+// keeps its own copy (identical to VEX 4ecc26c) beside this module.
+#[path = "gamedisplay.rs"]
 mod gamedisplay;
 use gamedisplay::{Attached, Choice, pick};
 

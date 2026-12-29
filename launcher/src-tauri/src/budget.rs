@@ -3,7 +3,10 @@ use crate::{Config, hardware::Hardware, settings::Values};
 use serde::Serialize;
 
 const VRAM_MODEL: &str = include_str!("../../src/vram-model.json");
-#[path = "../../../crates/larp-gpu/src/vram.rs"]
+// The VRAM cost model used to live in the engine crate and was shared by
+// `#[path]`. The Tequila engine no longer carries that file, so the launcher
+// keeps its own copy (identical to VEX 4ecc26c) beside this module.
+#[path = "vram.rs"]
 pub(crate) mod vram;
 
 #[derive(Debug, PartialEq, Serialize)]

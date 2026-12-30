@@ -106,7 +106,7 @@ pub(crate) struct Staging<B = ID3D12Resource> {
 unsafe impl<B: Send> Send for Staging<B> {}
 
 impl<B> Staging<B> {
-    /// Adapted from @contributors's Whiskey v0.1.1. When the current arena
+    /// Adapted from @frizzynero's Whiskey v0.1.1. When the current arena
     /// fills, prefer the tightest unused tail over restarting a free arena.
     /// A waiting or in-flight prefix is never rewound, even for an exact fit.
     fn next_arena(&mut self, piece: u64, finished: u64, tails: bool) -> Option<usize> {

@@ -6,28 +6,22 @@
 //! the title's initializer returns 0, leaving `manager+0x52C == 0` and running
 //! completely silent.
 //!
+//! The title passes `headphones = 1` for every endpoint, which turns a 5.1/7.1
+//! receiver into two-channel headphone output. The flag is therefore derived
+//! from the endpoint before the first call ([`effective_headphones`]);
+//! `LARP_AUDIO_HEADPHONES=auto|0|1` overrides it.
+//!
 //! Try the original initializer first. On failure, check which endpoints can
 //! enumerate spatial formats and let the title select the actual format.
 //! Retry the selected endpoint in stereo, then try other active outputs in
 //! form-factor order. A failed stereo retry restores the original flag.
 //!
-//! A controller's output is the last choice and only ever opened in stereo
-//! ([`open`]), whoever asks for it: its other two channels are its vibration
-//! motors.
-//!
-//! The title calls the initializer again every 100 ms for as long as no
-//! output starts (a playback device being removed, such as a controller's
-//! headset jack). A pass that recovers nothing is not repeated for
-//! [`RECOVERY_BACKOFF`], and the initializer is called again only on a
-//! manager its cleanup left empty (see [`may_reenter`]).
-//!
-//! Adapted from other build/larp v1.3.0 (#3179 and #3794).
+//! Adapted from larpcity/larp v1.3.0 (#3179 and #3794).
 
 use std::cmp::Reverse;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Signature of the title's spatial audio initializer (`0x1E7_F580` on 1.0.2.1).
 ///
@@ -82,8 +76,6 @@ struct CandidateInfo {
     spatial_ok: bool,
     /// Number of formats returned by `IAudioFormatEnumerator::GetCount`.
     format_count: u32,
-    /// Whether it is a PlayStation controller's.
-    controller: bool,
 }
 
 /// Priority tier for Windows `EndpointFormFactor` values.
@@ -114,6 +106,78 @@ fn headphones_flag_for_form_factor(form_factor: Option<u32>, original_headphones
     }
 }
 
+/// Parses `LARP_AUDIO_HEADPHONES`: `1` forces headphones, `0` forces speakers,
+/// and anything else (`auto`) goes by the endpoint.
+fn headphones_override(value: Option<&str>) -> Option<bool> {
+    match value.map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
+}
+
+/// What decides whether an endpoint is worn on the head.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct EndpointKind {
+    /// `EndpointFormFactor`, if readable.
+    form_factor: Option<u32>,
+    /// `nChannels` of the shared-mode mix format, if readable.
+    channels: Option<u16>,
+}
+
+/// The `headphones` argument for an endpoint: the override, then the form
+/// factor, then speakers if the mix format has more than two channels, then
+/// the title's own value.
+fn effective_headphones(forced: Option<bool>, kind: EndpointKind, title_headphones: u32) -> u32 {
+    if let Some(forced) = forced {
+        return u32::from(forced);
+    }
+    let unknown = if kind.channels.is_some_and(|channels| channels > 2) {
+        0
+    } else {
+        title_headphones
+    };
+    headphones_flag_for_form_factor(kind.form_factor, unknown)
+}
+
+fn form_factor_name(form_factor: Option<u32>) -> &'static str {
+    match form_factor {
+        Some(0) => "RemoteNetworkDevice",
+        Some(1) => "Speakers",
+        Some(2) => "LineLevel",
+        Some(3) => "Headphones",
+        Some(4) => "Microphone",
+        Some(5) => "Headset",
+        Some(6) => "Handset",
+        Some(7) => "UnknownDigitalPassthrough",
+        Some(8) => "SPDIF",
+        Some(9) => "DigitalAudioDisplayDevice",
+        _ => "Unknown",
+    }
+}
+
+/// Logs the detected endpoint and the chosen mode, once until they change: the
+/// title repeats the call while it has no output.
+fn log_mode(forced: Option<bool>, kind: EndpointKind, headphones: bool) {
+    static LAST: Mutex<Option<(Option<bool>, EndpointKind, bool)>> = Mutex::new(None);
+    let now = Some((forced, kind, headphones));
+    let last = std::mem::replace(&mut *LAST.lock().unwrap_or_else(|e| e.into_inner()), now);
+    if last != now {
+        tracing::info!(
+            form_factor = form_factor_name(kind.form_factor),
+            form_factor_value = ?kind.form_factor,
+            channels = ?kind.channels,
+            mode = if headphones { "headphones" } else { "speakers" },
+            setting = match forced {
+                None => "auto",
+                Some(false) => "0",
+                Some(true) => "1",
+            },
+            "audio: endpoint form factor and output mode (LARP_AUDIO_HEADPHONES)"
+        );
+    }
+}
+
 /// Filters and orders active render endpoint candidates for spatial fallback.
 ///
 /// Skips:
@@ -121,7 +185,7 @@ fn headphones_flag_for_form_factor(form_factor: Option<u32>, original_headphones
 /// - any endpoint that failed `ISpatialAudioClient` activation or reported 0
 ///   supported audio object formats
 ///
-/// Orders viable endpoints by, controllers after all others:
+/// Orders viable endpoints by:
 /// 1. Physical form factor tier (`Headphones`/`Headset` -> `Speakers` ->
 ///    other physical outputs -> `UnknownFormFactor`/virtual)
 /// 2. Higher supported spatial format count first
@@ -137,7 +201,6 @@ fn rank_fallback_candidates(candidates: &[CandidateInfo], failed_id: Option<&str
         .collect();
     viable.sort_by_key(|c| {
         (
-            c.controller,
             form_factor_rank(c.form_factor),
             Reverse(c.format_count),
             c.index,
@@ -176,215 +239,10 @@ where
     ret
 }
 
-/// Whether stereo was forced because the title plays on a controller.
-static CONTROLLER_STEREO: AtomicBool = AtomicBool::new(false);
-
-/// The next output is chosen anew: a controller's stereo does not stay on it.
-///
-/// # Safety
-/// As [`retry_with_force_stereo`].
-unsafe fn end_controller_stereo(force_stereo_ptr: *mut u8) {
-    if CONTROLLER_STEREO.swap(false, Ordering::AcqRel) && !force_stereo_ptr.is_null() {
-        // SAFETY: the caller's.
-        unsafe { force_stereo_ptr.write_volatile(0) };
-    }
-}
-
-/// Sets the title up on a controller's output with `call`, in stereo or not at
-/// all: 0 without calling it when stereo cannot be asked for. Stereo that is
-/// on already is left as it is, and stays when another output is chosen.
-///
-/// # Safety
-/// As [`retry_with_force_stereo`].
-unsafe fn open_controller(force_stereo_ptr: *mut u8, call: impl FnOnce() -> u32) -> u32 {
-    // SAFETY: the caller's.
-    if !force_stereo_ptr.is_null() && unsafe { force_stereo_ptr.read_volatile() } != 0 {
-        return call();
-    }
-    // SAFETY: as above.
-    let ret = unsafe { retry_with_force_stereo(force_stereo_ptr, call) };
-    if ret & 0xFF != 0 {
-        CONTROLLER_STEREO.store(true, Ordering::Release);
-    }
-    ret
-}
-
-/// What became of the outputs tried.
-#[derive(Debug, PartialEq, Eq)]
-enum Opened<T> {
-    /// The title plays on this one; the initializer's result.
-    On(T, u32),
-    /// On none.
-    No,
-    /// A failed call left audio state behind ([`may_reenter`]): the title is
-    /// not to be called again.
-    LeftBehind,
-}
-
-/// The one way the title is set up on an output that it did not choose, or
-/// that is a controller's: tries `outputs` in turn, each with whether it is a
-/// controller's, by calling the title's initializer with `init`. Any other
-/// output is tried as it is and then in stereo, a controller's only in stereo
-/// ([`open_controller`]). The first call is made on the manager as it is.
-///
-/// # Safety
-/// As [`retry_with_force_stereo`] and [`manager_counts`].
-unsafe fn open<T>(
-    this: *const c_void,
-    force_stereo_ptr: *mut u8,
-    outputs: impl IntoIterator<Item = (T, bool)>,
-    mut init: impl FnMut(&T) -> u32,
-) -> Opened<T> {
-    for (output, controller) in outputs {
-        // SAFETY: the caller's.
-        unsafe {
-            let ret = if controller {
-                open_controller(force_stereo_ptr, || init(&output))
-            } else {
-                match init(&output) {
-                    ret if ret & 0xFF != 0 => ret,
-                    _ if !may_reenter(this) => return Opened::LeftBehind,
-                    _ => retry_with_force_stereo(force_stereo_ptr, || init(&output)),
-                }
-            };
-            if ret & 0xFF != 0 {
-                return Opened::On(output, ret);
-            }
-            if !may_reenter(this) {
-                return Opened::LeftBehind;
-            }
-        }
-    }
-    Opened::No
-}
-
 // Only the low byte of each flag is meaningful to diagnostics. Leave the
-// full register values untouched when forwarding calls to the title.
+// full register values untouched when forwarding the title's own flags.
 fn logged_flag(raw: u32) -> u8 {
     raw as u8
-}
-
-/// The manager's count of spatial streams, and of audio rings.
-const STREAM_COUNT: usize = 0x4FC;
-const RING_COUNT: usize = 0x52C;
-
-/// The manager's stream and ring counts, or `None` for a null manager.
-///
-/// # Safety
-/// A non-null `this` is the title's audio manager (readable through
-/// `RING_COUNT + 4`), as the initializer is given it.
-unsafe fn manager_counts(this: *const c_void) -> Option<(u32, u32)> {
-    if this.is_null() {
-        return None;
-    }
-    let at = |offset: usize| {
-        // SAFETY: inside the manager, per the caller; the counts are 4-byte
-        // fields, read unaligned so no alignment is assumed of `this`.
-        unsafe { this.cast::<u8>().add(offset).cast::<u32>().read_unaligned() }
-    };
-    Some((at(STREAM_COUNT), at(RING_COUNT)))
-}
-
-/// Whether the initializer may be called again on `this`. Every failure exit
-/// of the title's initializer runs its cleanup, which zeroes both counts. A
-/// manager entered with rings left over runs into the title's ring teardown,
-/// which frees the same buffer again and again: so the fallback calls it only
-/// on a manager its cleanup left empty, and says why when it does not.
-///
-/// # Safety
-/// As [`manager_counts`].
-unsafe fn may_reenter(this: *const c_void) -> bool {
-    // SAFETY: forwarded from the caller.
-    match unsafe { manager_counts(this) } {
-        Some((0, 0)) => true,
-        Some((streams, rings)) => {
-            tracing::warn!(
-                streams,
-                rings,
-                "audio: spatial fallback stopped: the failed init left audio state behind, so the title is not called again"
-            );
-            false
-        }
-        None => {
-            tracing::warn!("audio: spatial fallback stopped: no audio manager");
-            false
-        }
-    }
-}
-
-/// How long the fallback leaves a failing initializer to the title alone
-/// after a pass that recovered nothing.
-const RECOVERY_BACKOFF: Duration = Duration::from_secs(2);
-
-/// When the last recovery pass that recovered nothing ended, and whether a
-/// pass is running now.
-#[derive(Default)]
-struct Backoff {
-    failed_at: Option<Instant>,
-    /// Set while a pass runs, so a second caller (another thread, or the
-    /// title re-entering) neither enumerates endpoints nor calls the title's
-    /// initializer alongside it.
-    in_progress: bool,
-}
-
-impl Backoff {
-    fn waiting(&self, now: Instant) -> bool {
-        self.failed_at
-            .is_some_and(|at| now.saturating_duration_since(at) < RECOVERY_BACKOFF)
-    }
-}
-
-static BACKOFF: Mutex<Backoff> = Mutex::new(Backoff { failed_at: None, in_progress: false });
-/// The same for a controller's output, so that Windows moving the sound to one
-/// is not held up by the failures of the output before it.
-#[cfg(windows)]
-static CONTROLLER_BACKOFF: Mutex<Backoff> = Mutex::new(Backoff { failed_at: None, in_progress: false });
-
-/// Clears [`Backoff::in_progress`] when the pass that set it ends, by return
-/// or by panic.
-struct PassRunning<'a>(&'a Mutex<Backoff>);
-
-impl Drop for PassRunning<'_> {
-    fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).in_progress = false;
-    }
-}
-
-/// Runs a recovery `pass`, unless one is already running or one that
-/// recovered nothing ended less than [`RECOVERY_BACKOFF`] before; then
-/// returns `failure`, the title's own result. `clock` is read before and
-/// after the pass.
-fn with_backoff(
-    backoff: &Mutex<Backoff>,
-    clock: impl Fn() -> Instant,
-    failure: u32,
-    pass: impl FnOnce() -> u32,
-) -> u32 {
-    let state = || backoff.lock().unwrap_or_else(PoisonError::into_inner);
-    let running = {
-        let mut state = state();
-        if state.in_progress || state.waiting(clock()) {
-            return failure;
-        }
-        state.in_progress = true;
-        PassRunning(backoff)
-    };
-    let ret = pass();
-    let recovered = ret & 0xFF != 0;
-    state().failed_at = (!recovered).then(&clock);
-    drop(running);
-    if !recovered {
-        tracing::info!(
-            "audio: spatial fallback found no working output; the next attempt is in {} s",
-            RECOVERY_BACKOFF.as_secs()
-        );
-    }
-    ret
-}
-
-#[cfg(not(windows))]
-unsafe fn endpoint_id(_device: *mut c_void) -> Option<String> {
-    None
 }
 
 unsafe extern "system" fn hook_spatial_init(
@@ -401,78 +259,61 @@ unsafe extern "system" fn hook_spatial_init(
     // SAFETY: `ORIGINAL` holds the trampoline created by `larp_loader::detour`
     // for `SpatialInitFn`.
     let orig: SpatialInitFn = unsafe { std::mem::transmute(orig_addr) };
-
-    if logged_flag(device_changed) != 0 {
-        // Said before the title opens the new endpoint, so a fault inside
-        // that call still names the device it was given.
-        // SAFETY: the title's `IMMDevice*` (or null), live for this call.
-        let id = unsafe { endpoint_id(device) };
-        tracing::info!(
-            endpoint_id = id.as_deref().unwrap_or("<unknown>"),
-            headphones = logged_flag(headphones),
-            "audio: the title is moving its spatial output to a changed playback device"
-        );
-    }
-    let started = Instant::now();
-    // SAFETY: the title's flag, set when the detour was made, or null.
-    unsafe { end_controller_stereo(FORCE_STEREO_ADDR.load(Ordering::Acquire) as *mut u8) };
-    // A controller plugged in is a new playback device, which Windows may make
-    // the default one: the game's sound stays off it, unless the player listens
-    // there. Nothing of this falls through to the title's own call below,
-    // which would open the controller with all its channels.
+    let forced = headphones_override(std::env::var("LARP_AUDIO_HEADPHONES").ok().as_deref());
     #[cfg(windows)]
-    {
-        let selected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: the title's device, for the length of its call.
-            unsafe { win_probe::controller(device) }
-        }));
-        if let Ok(Some(controller)) = selected {
-            let ret = with_backoff(&CONTROLLER_BACKOFF, Instant::now, 0, || {
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    // SAFETY: inside the title's audio init call with valid arguments.
-                    unsafe { win_probe::keep_off_controller(controller, orig, this, headphones, device_changed, config) }
-                }))
-                .unwrap_or_else(|_| {
-                    tracing::warn!("audio: panic while keeping the game's sound off the controller");
-                    0
-                })
-            });
-            if ret & 0xFF != 0 {
-                BACKOFF.lock().unwrap_or_else(PoisonError::into_inner).failed_at = None;
-            }
-            return ret;
-        }
+    let kind = std::panic::catch_unwind(|| {
+        // SAFETY: the title owns this IMMDevice for the duration of the call.
+        unsafe { endpoint_kind_raw(device) }
+    })
+    .unwrap_or_default();
+    #[cfg(not(windows))]
+    let kind = EndpointKind::default();
+    // SAFETY: the title's function and its live arguments.
+    unsafe {
+        init_endpoint(
+            orig,
+            forced,
+            kind,
+            this,
+            device,
+            headphones,
+            device_changed,
+            config,
+        )
     }
+}
 
-    // SAFETY: forwarding the title's exact arguments to the original function.
+/// Initializes the selected endpoint as what it is, then falls back.
+///
+/// # Safety
+/// `orig` is the title's initializer; the rest are its live arguments, with
+/// `title_headphones` the flag the title passed.
+#[allow(clippy::too_many_arguments)]
+unsafe fn init_endpoint(
+    orig: SpatialInitFn,
+    forced: Option<bool>,
+    kind: EndpointKind,
+    this: *mut c_void,
+    device: *mut c_void,
+    title_headphones: u32,
+    device_changed: u32,
+    config: *const c_void,
+) -> u32 {
+    let headphones = effective_headphones(forced, kind, title_headphones);
+    let _ = std::panic::catch_unwind(|| log_mode(forced, kind, logged_flag(headphones) != 0));
+
+    let started = std::time::Instant::now();
+    // SAFETY: forwarding the title's arguments to the original function; only
+    // the headphones flag may differ.
     let ret = unsafe { orig(this, device, headphones, device_changed, config) };
     if ret & 0xFF != 0 {
-        BACKOFF.lock().unwrap_or_else(PoisonError::into_inner).failed_at = None;
-        let init_us = started.elapsed().as_micros() as u64;
-        #[cfg(windows)]
-        let (endpoint, spatial_formats, mix_format) =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                // SAFETY: the title's endpoint is borrowed for this call.
-                unsafe { win_probe::describe_selected_endpoint(device) }
-            }))
-            .unwrap_or_default();
-        #[cfg(not(windows))]
-        let (endpoint, spatial_formats, mix_format) = (None::<String>, None::<u32>, None::<String>);
-        #[cfg(windows)]
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: the title's device, for the length of its call.
-            unsafe { win_probe::remember(device, headphones) }
-        }));
         // Said each time (the start, and each change of playback device): a
         // report of missing sounds otherwise cannot tell this path from the
         // fallback below (#3794).
         tracing::info!(
             headphones = logged_flag(headphones),
             device_changed = logged_flag(device_changed),
-            init_us,
-            endpoint = endpoint.as_deref().unwrap_or("<unknown>"),
-            spatial_formats = ?spatial_formats,
-            mix_format = mix_format.as_deref().unwrap_or("<unknown>"),
+            init_us = started.elapsed().as_micros() as u64,
             "audio: the title set up its spatial output on the selected endpoint (no fallback)"
         );
         return ret;
@@ -481,20 +322,27 @@ unsafe extern "system" fn hook_spatial_init(
     // Failure path: guard against any panic unwinding across the FFI boundary.
     #[cfg(windows)]
     {
-        with_backoff(&BACKOFF, Instant::now, ret, || {
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                // SAFETY: inside the title's audio init call with valid arguments.
-                unsafe {
-                    recover_spatial_init(orig, this, device, headphones, device_changed, config, started)
-                }
-            })) {
-                Ok(recovered) => recovered,
-                Err(_) => {
-                    tracing::warn!("audio: panic during spatial audio fallback recovery");
-                    0
-                }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: inside the title's audio init call with valid arguments.
+            unsafe {
+                recover_spatial_init(
+                    orig,
+                    this,
+                    device,
+                    headphones,
+                    &|kind| effective_headphones(forced, kind, title_headphones),
+                    device_changed,
+                    config,
+                    started,
+                )
             }
-        })
+        })) {
+            Ok(recovered) => recovered,
+            Err(_) => {
+                tracing::warn!("audio: panic during spatial audio fallback recovery");
+                0
+            }
+        }
     }
     #[cfg(not(windows))]
     {
@@ -548,8 +396,8 @@ mod win_probe {
 
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, ISpatialAudioClient,
-        MMDeviceEnumerator, eCommunications, eConsole, eMultimedia, eRender,
+        DEVICE_STATE_ACTIVE, IAudioClient, IMMDevice, IMMDeviceEnumerator, ISpatialAudioClient,
+        MMDeviceEnumerator, eRender,
     };
     use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
@@ -557,11 +405,9 @@ mod win_probe {
     use windows::core::{GUID, Interface};
 
     use super::{
-        CandidateInfo, FORCE_STEREO_ADDR, Opened, SpatialInitFn, SpatialStep,
-        headphones_flag_for_form_factor, may_reenter, open, rank_fallback_candidates,
-        retry_with_force_stereo,
+        CandidateInfo, EndpointKind, FORCE_STEREO_ADDR, SpatialInitFn, SpatialStep,
+        rank_fallback_candidates, retry_with_force_stereo,
     };
-    use crate::modules::gameinput::endpoint::{container, dualsense, is_controller};
 
     /// `PKEY_Device_FriendlyName`.
     const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
@@ -575,51 +421,6 @@ mod win_probe {
         pid: 0,
     };
 
-    /// # Safety
-    /// The caller supplies a live IMMDevice or null. The shared-mode mix
-    /// format describes Windows output, not the title's spatial stream.
-    pub(super) unsafe fn describe_selected_endpoint(
-        device: *mut c_void,
-    ) -> (Option<String>, Option<u32>, Option<String>) {
-        use windows::Win32::Media::Audio::IAudioClient;
-
-        // SAFETY: borrowed for this call only. GetMixFormat allocates one
-        // WAVEFORMATEX that we copy before releasing the COM allocation.
-        unsafe {
-            let Some(device) = IMMDevice::from_raw_borrowed(&device) else {
-                return Default::default();
-            };
-            let probe = probe_device(device);
-            let count = match probe.spatial {
-                SpatialStep::FormatsAvailable { format_count } => Some(format_count),
-                SpatialStep::EmptyFormats => Some(0),
-                _ => None,
-            };
-            let format = device
-                .Activate::<IAudioClient>(CLSCTX_ALL, None)
-                .and_then(|client| client.GetMixFormat())
-                .ok()
-                .filter(|p| !p.is_null())
-                .map(|p| {
-                    let f = *p;
-                    CoTaskMemFree(Some(p.cast()));
-                    mix_description(f.nChannels, f.nSamplesPerSec, f.wBitsPerSample)
-                });
-            (probe.friendly_name, count, format)
-        }
-    }
-
-    fn mix_description(channels: u16, rate: u32, bits: u16) -> String {
-        format!("{channels} ch, {rate} Hz, {bits} bit")
-    }
-
-    #[test]
-    fn selected_endpoint_diagnostics() {
-        // SAFETY: no live device is required for a null endpoint.
-        assert_eq!(unsafe { describe_selected_endpoint(std::ptr::null_mut()) }, (None, None, None));
-        assert_eq!(mix_description(8, 96_000, 32), "8 ch, 96000 Hz, 32 bit");
-    }
-
     struct DeviceProbe {
         id: Option<String>,
         friendly_name: Option<String>,
@@ -627,13 +428,53 @@ mod win_probe {
         spatial: SpatialStep,
     }
 
-    /// The endpoint id (`IMMDevice::GetId`), if readable.
+    /// Reads `PKEY_AudioEndpoint_FormFactor`.
+    fn endpoint_form_factor(device: &IMMDevice) -> Option<u32> {
+        // SAFETY: read-only property store; the PROPVARIANT is initialized by
+        // `GetValue`, read as the type it names, and cleared.
+        unsafe {
+            let store = device.OpenPropertyStore(STGM_READ).ok()?;
+            let mut val = store.GetValue(&PKEY_AUDIO_ENDPOINT_FORM_FACTOR).ok()?;
+            let inner = &val.Anonymous.Anonymous;
+            let form_factor = (inner.vt == VT_UI4).then(|| inner.Anonymous.ulVal);
+            let _ = PropVariantClear(&mut val);
+            form_factor
+        }
+    }
+
+    /// Channel count of the endpoint's shared-mode mix format.
+    fn mix_channels(device: &IMMDevice) -> Option<u16> {
+        // SAFETY: valid COM interface; the format is allocated with
+        // CoTaskMemAlloc and freed after reading. No stream is initialized.
+        unsafe {
+            let client = device.Activate::<IAudioClient>(CLSCTX_ALL, None).ok()?;
+            let format = client.GetMixFormat().ok()?;
+            let channels = (!format.is_null()).then(|| (*format).nChannels);
+            CoTaskMemFree(Some(format as *const c_void));
+            channels
+        }
+    }
+
+    /// # Safety
+    /// `device` is null or a valid COM `IMMDevice` interface pointer.
+    pub(super) unsafe fn endpoint_kind_raw(device: *mut c_void) -> EndpointKind {
+        // SAFETY: by contract.
+        match unsafe { IMMDevice::from_raw_borrowed(&device) } {
+            Some(device) => EndpointKind {
+                form_factor: endpoint_form_factor(device),
+                channels: mix_channels(device),
+            },
+            None => EndpointKind::default(),
+        }
+    }
+
+    /// Probes an `IMMDevice` for diagnostics and spatial capability.
     ///
     /// # Safety
     /// `device` must be a valid COM `IMMDevice` interface pointer.
-    unsafe fn device_id(device: &IMMDevice) -> Option<String> {
+    unsafe fn probe_device(device: &IMMDevice) -> DeviceProbe {
         // SAFETY: valid COM interface; `GetId` allocates with CoTaskMemAlloc.
-        unsafe {
+        let id = unsafe {
             device.GetId().ok().and_then(|pwstr| {
                 if pwstr.is_null() {
                     return None;
@@ -642,52 +483,20 @@ mod win_probe {
                 CoTaskMemFree(Some(pwstr.0 as *const c_void));
                 s
             })
-        }
-    }
-
-    /// The endpoint id of the title's `IMMDevice*`, if it is not null and
-    /// says one.
-    ///
-    /// # Safety
-    /// `device` is null or a valid `IMMDevice` for the duration of the call.
-    pub(super) unsafe fn endpoint_id(device: *mut c_void) -> Option<String> {
-        // SAFETY: per the caller; borrowed, so no reference is released.
-        let borrowed = unsafe { IMMDevice::from_raw_borrowed(&device) }?;
-        // SAFETY: as above.
-        unsafe { device_id(borrowed) }
-    }
-
-    /// Probes an `IMMDevice` for diagnostics and spatial capability.
-    ///
-    /// # Safety
-    /// `device` must be a valid COM `IMMDevice` interface pointer.
-    unsafe fn probe_device(device: &IMMDevice) -> DeviceProbe {
-        // SAFETY: as above.
-        let id = unsafe { device_id(device) };
+        };
 
         let mut friendly_name = None;
-        let mut form_factor = None;
         // SAFETY: read-only property store; PROPVARIANTs cleared after reading.
-        if let Ok(store) = unsafe { device.OpenPropertyStore(STGM_READ) } {
-            if let Ok(mut val) = unsafe { store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) } {
-                // SAFETY: `val` is an initialized PROPVARIANT returned by `GetValue`.
-                unsafe {
-                    let inner = &val.Anonymous.Anonymous;
-                    if inner.vt == VT_LPWSTR && !inner.Anonymous.pwszVal.is_null() {
-                        friendly_name = inner.Anonymous.pwszVal.to_string().ok();
-                    }
-                    let _ = PropVariantClear(&mut val);
+        if let Ok(store) = unsafe { device.OpenPropertyStore(STGM_READ) }
+            && let Ok(mut val) = unsafe { store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) }
+        {
+            // SAFETY: `val` is an initialized PROPVARIANT returned by `GetValue`.
+            unsafe {
+                let inner = &val.Anonymous.Anonymous;
+                if inner.vt == VT_LPWSTR && !inner.Anonymous.pwszVal.is_null() {
+                    friendly_name = inner.Anonymous.pwszVal.to_string().ok();
                 }
-            }
-            if let Ok(mut val) = unsafe { store.GetValue(&PKEY_AUDIO_ENDPOINT_FORM_FACTOR) } {
-                // SAFETY: `val` is an initialized PROPVARIANT returned by `GetValue`.
-                unsafe {
-                    let inner = &val.Anonymous.Anonymous;
-                    if inner.vt == VT_UI4 {
-                        form_factor = Some(inner.Anonymous.ulVal);
-                    }
-                    let _ = PropVariantClear(&mut val);
-                }
+                let _ = PropVariantClear(&mut val);
             }
         }
 
@@ -711,224 +520,29 @@ mod win_probe {
         DeviceProbe {
             id,
             friendly_name,
-            form_factor,
+            form_factor: endpoint_form_factor(device),
             spatial,
         }
-    }
-
-    /// The endpoint (its id) and `headphones` of the title's last output that
-    /// was not a controller.
-    static LAST: std::sync::Mutex<Option<(String, u32)>> = std::sync::Mutex::new(None);
-
-    /// Notes the endpoint the title's output was set up on.
-    ///
-    /// # Safety
-    /// `device` is the title's `IMMDevice`, or null.
-    pub(super) unsafe fn remember(device: *mut c_void, headphones: u32) {
-        // SAFETY: the caller's.
-        let Some(device) = (unsafe { IMMDevice::from_raw_borrowed(&device) }) else {
-            return;
-        };
-        // SAFETY: a valid endpoint.
-        let probe = unsafe { probe_device(device) };
-        let name = probe.friendly_name.unwrap_or_default();
-        // SAFETY: as above.
-        if let Some(id) = probe.id.filter(|_| unsafe { !is_controller(device, &name) }) {
-            *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, headphones));
-        }
-    }
-
-    /// The player listens on the controller `device`, called `name`:
-    /// `LARP_DS_GAME_AUDIO=1`, or headphones in that very one, which is not
-    /// known where Windows does not say what device the output is of. Asked only while
-    /// the chosen output is a controller.
-    fn game_audio_allowed(device: &IMMDevice, name: &str) -> bool {
-        std::env::var("LARP_DS_GAME_AUDIO").is_ok_and(|v| v.trim() == "1")
-            // SAFETY: a valid endpoint.
-            || unsafe { dualsense(device, name).then(|| container(device)) }.flatten().is_some_and(|container| {
-                crate::modules::gameinput::headphones_within(container, std::time::Duration::from_millis(300)) == Some(true)
-            })
-    }
-
-    /// An output to try.
-    struct Output {
-        device: IMMDevice,
-        id: Option<String>,
-        name: String,
-        /// The title's flag for it, where it is known.
-        flag: Option<u32>,
-        form_factor: Option<u32>,
-        controller: bool,
-    }
-
-    /// The controller's output that the title's `device` is, if it is one.
-    pub(super) struct Controller(Output);
-
-    /// # Safety
-    /// `device` is the title's `IMMDevice`, or null.
-    pub(super) unsafe fn controller(device: *mut c_void) -> Option<Controller> {
-        // SAFETY: the caller's; the clone holds a reference of its own.
-        let device = unsafe { IMMDevice::from_raw_borrowed(&device) }?.clone();
-        // SAFETY: a valid endpoint.
-        let output = unsafe { Output::of(device, None) };
-        output.controller.then_some(Controller(output))
-    }
-
-    impl Output {
-        /// # Safety
-        /// `device` is a valid endpoint.
-        unsafe fn of(device: IMMDevice, flag: Option<u32>) -> Output {
-            // SAFETY: the caller's.
-            let probe = unsafe { probe_device(&device) };
-            let name = probe.friendly_name.unwrap_or_default();
-            // SAFETY: as above.
-            let controller = unsafe { is_controller(&device, &name) };
-            Output { device, id: probe.id, name, flag, form_factor: probe.form_factor, controller }
-        }
-    }
-
-    /// The outputs for the game's sound that are no controller's, best first:
-    /// where it last played, then Windows' default devices, then the others.
-    /// None when Windows does not list any.
-    ///
-    /// # Safety
-    /// COM is up on this thread.
-    unsafe fn others(controller: Option<&str>) -> Vec<(IMMDevice, Option<u32>)> {
-        let mut tries: Vec<(IMMDevice, Option<u32>)> = Vec::new();
-        // SAFETY: COM calls with parameters built here.
-        unsafe {
-            let Ok(devices) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
-                tracing::warn!("audio: no list of the other outputs");
-                return tries;
-            };
-            let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            if let Some((id, flag)) = last {
-                let wide: Vec<u16> = id.encode_utf16().chain([0]).collect();
-                if let Ok(device) = devices.GetDevice(windows::core::PCWSTR(wide.as_ptr())) {
-                    tries.push((device, Some(flag)));
-                }
-            }
-            for role in [eConsole, eMultimedia, eCommunications] {
-                if let Ok(device) = devices.GetDefaultAudioEndpoint(eRender, role) {
-                    tries.push((device, None));
-                }
-            }
-            if let Ok(all) = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) {
-                let all: Vec<IMMDevice> = (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).collect();
-                let infos: Vec<CandidateInfo> = all.iter().enumerate().map(|(index, device)| candidate(index, device)).collect();
-                tries.extend(rank_fallback_candidates(&infos, controller).into_iter().map(|i| (all[i].clone(), None)));
-            }
-        }
-        tries
-    }
-
-    /// # Safety
-    /// `device` is a valid endpoint.
-    unsafe fn candidate(index: usize, device: &IMMDevice) -> CandidateInfo {
-        // SAFETY: the caller's.
-        let probe = unsafe { probe_device(device) };
-        CandidateInfo {
-            index,
-            // SAFETY: as above.
-            controller: unsafe { is_controller(device, probe.friendly_name.as_deref().unwrap_or_default()) },
-            id: probe.id,
-            friendly_name: probe.friendly_name,
-            form_factor: probe.form_factor,
-            spatial_ok: probe.spatial.ready(),
-            format_count: probe.spatial.format_count(),
-        }
-    }
-
-    /// When the title is about to play on a controller's sound card, sets it
-    /// up elsewhere: where it last played, else on another of Windows' default
-    /// devices, else on the best other output. With headphones in the
-    /// controller, or nothing else that works, it stays there, in stereo or
-    /// not at all ([`open`]).
-    ///
-    /// # Safety
-    /// Called from `hook_spatial_init` with the title's live arguments.
-    pub(super) unsafe fn keep_off_controller(
-        controller: Controller,
-        orig: SpatialInitFn,
-        this: *mut c_void,
-        headphones: u32,
-        device_changed: u32,
-        config: *const c_void,
-    ) -> u32 {
-        let Controller(mut controller) = controller;
-        controller.flag = Some(headphones);
-        let from = controller.name.clone();
-        let allowed = game_audio_allowed(&controller.device, &from);
-        // SAFETY: the caller's.
-        let others = if allowed { Vec::new() } else { unsafe { others(controller.id.as_deref()) } };
-        // Each looked at only once the one before did not work, and once.
-        let mut seen: Vec<String> = Vec::new();
-        let others = others.into_iter().filter_map(|(device, flag)| {
-            // SAFETY: a valid endpoint.
-            let output = unsafe {
-                if !device.GetState().is_ok_and(|state| state == DEVICE_STATE_ACTIVE) {
-                    return None;
-                }
-                Output::of(device, flag)
-            };
-            if output.controller || output.id.as_ref().is_some_and(|id| seen.contains(id)) {
-                return None;
-            }
-            seen.extend(output.id.clone());
-            Some((output, false))
-        });
-        let itself = std::iter::once_with(|| {
-            if !allowed {
-                tracing::warn!(endpoint = from, "audio: the game's sound goes to the controller: no other output works");
-            }
-            (controller, true)
-        });
-        let flag = |output: &Output| output.flag.unwrap_or_else(|| headphones_flag_for_form_factor(output.form_factor, headphones));
-        // SAFETY: the caller's; each device lives while it is tried, and the
-        // title adds its own reference to the one it keeps.
-        let opened = unsafe {
-            open(this, FORCE_STEREO_ADDR.load(Ordering::Acquire) as *mut u8, others.chain(itself), |output| {
-                orig(this, output.device.as_raw(), flag(output), device_changed, config)
-            })
-        };
-        let Opened::On(output, ret) = opened else {
-            tracing::warn!(endpoint = from, "audio: the game's sound could not be set up on the controller in stereo, nor elsewhere");
-            return 0;
-        };
-        if output.controller {
-            tracing::info!(endpoint = from, "audio: the game's sound plays on the controller, in stereo");
-            return ret;
-        }
-        let flag = flag(&output);
-        tracing::info!(
-            controller = from, endpoint = output.name, headphones = flag as u8,
-            "audio: Windows put the game's sound on the controller; the title set up its output on another endpoint (LARP_DS_GAME_AUDIO=1 allows the controller)"
-        );
-        if let Some(id) = output.id {
-            *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, flag));
-        }
-        ret
     }
 
     /// Diagnoses the failed selected endpoint and attempts recovery via
     /// force-stereo retry and active physical endpoint fallback.
     ///
     /// # Safety
-    /// Called from `hook_spatial_init` with the title's live arguments.
+    /// Called from `init_endpoint` with the title's live arguments.
+    /// `headphones` is the flag the selected endpoint was tried with, and
+    /// `headphones_for` gives the one for any other endpoint.
+    #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn recover_spatial_init(
         orig: SpatialInitFn,
         this: *mut c_void,
         device: *mut c_void,
         headphones: u32,
+        headphones_for: &dyn Fn(EndpointKind) -> u32,
         device_changed: u32,
         config: *const c_void,
         started: std::time::Instant,
     ) -> u32 {
-        // SAFETY (each `may_reenter`): `this` is the title's manager, as the
-        // initializer was given it.
-        if !unsafe { may_reenter(this) } {
-            return 0;
-        }
         let force_stereo_ptr = FORCE_STEREO_ADDR.load(Ordering::Acquire) as *mut u8;
         let mut failed_id: Option<String> = None;
 
@@ -952,9 +566,6 @@ mod win_probe {
 
             // Same-device stereo retry if ISpatialAudioClient itself works.
             if probe.spatial.ready() {
-                if !unsafe { may_reenter(this) } {
-                    return 0;
-                }
                 let ret = unsafe {
                     retry_with_force_stereo(force_stereo_ptr, || {
                         orig(this, device, headphones, device_changed, config)
@@ -1004,66 +615,72 @@ mod win_probe {
             if dev.as_raw() == device {
                 continue;
             }
-            // SAFETY: a valid endpoint.
-            candidates.push(unsafe { candidate(devices.len(), &dev) });
+            let probe = unsafe { probe_device(&dev) };
+            let index = devices.len();
+            candidates.push(CandidateInfo {
+                index,
+                id: probe.id,
+                friendly_name: probe.friendly_name,
+                form_factor: probe.form_factor,
+                spatial_ok: probe.spatial.ready(),
+                format_count: probe.spatial.format_count(),
+            });
             devices.push(dev);
         }
 
-        // SAFETY: as above.
-        if !unsafe { may_reenter(this) } {
-            return 0;
-        }
         let order = rank_fallback_candidates(&candidates, failed_id.as_deref());
-        let flag = |i: usize| headphones_flag_for_form_factor(candidates[i].form_factor, headphones);
-        // SAFETY: the caller's; `devices` outlives the calls, and if the title
-        // retains one, COM AddRef owns its reference.
-        let opened = unsafe {
-            open(this, force_stereo_ptr, order.into_iter().map(|i| (i, candidates[i].controller)), |&i| {
-                orig(this, devices[i].as_raw(), flag(i), device_changed, config)
-            })
-        };
-        let Opened::On(i, ret) = opened else {
-            return 0;
-        };
-        let info = &candidates[i];
-        tracing::info!(
-            endpoint = info.friendly_name.as_deref().unwrap_or("<unknown>"),
-            endpoint_id = info.id.as_deref().unwrap_or("<unknown>"),
-            form_factor = ?info.form_factor,
-            controller = info.controller,
-            // SAFETY: the title's flag, or null.
-            force_stereo = !force_stereo_ptr.is_null() && unsafe { force_stereo_ptr.read_volatile() } != 0,
-            headphones = super::logged_flag(flag(i)),
-            device_changed = super::logged_flag(device_changed),
-            init_us = started.elapsed().as_micros() as u64,
-            "audio: recovered spatial audio using fallback endpoint"
-        );
-        ret
+        for idx in order {
+            let dev = &devices[idx];
+            let info = &candidates[idx];
+            let fallback_headphones = headphones_for(EndpointKind {
+                form_factor: info.form_factor,
+                channels: mix_channels(dev),
+            });
+            let raw = dev.as_raw();
+            // SAFETY: `dev` stays alive for the duration of `orig`; if the
+            // title retains it, COM AddRef owns its reference.
+            let ret = unsafe { orig(this, raw, fallback_headphones, device_changed, config) };
+            if ret & 0xFF != 0 {
+                tracing::info!(
+                    endpoint = info.friendly_name.as_deref().unwrap_or("<unknown>"),
+                    endpoint_id = info.id.as_deref().unwrap_or("<unknown>"),
+                    form_factor = ?info.form_factor,
+                    headphones = super::logged_flag(fallback_headphones),
+                    device_changed = super::logged_flag(device_changed),
+                    init_us = started.elapsed().as_micros() as u64,
+                    "audio: recovered spatial audio using fallback endpoint"
+                );
+                return ret;
+            }
+            let stereo_ret = unsafe {
+                retry_with_force_stereo(force_stereo_ptr, || {
+                    orig(this, raw, fallback_headphones, device_changed, config)
+                })
+            };
+            if stereo_ret & 0xFF != 0 {
+                tracing::info!(
+                    endpoint = info.friendly_name.as_deref().unwrap_or("<unknown>"),
+                    endpoint_id = info.id.as_deref().unwrap_or("<unknown>"),
+                    form_factor = ?info.form_factor,
+                    headphones = super::logged_flag(fallback_headphones),
+                    device_changed = super::logged_flag(device_changed),
+                    init_us = started.elapsed().as_micros() as u64,
+                    "audio: recovered spatial audio using fallback endpoint with force_stereo=1"
+                );
+                return stereo_ret;
+            }
+        }
+
+        0
     }
 }
 
 #[cfg(windows)]
-use win_probe::{endpoint_id, recover_spatial_init};
+use win_probe::{endpoint_kind_raw, recover_spatial_init};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stereo_forced_for_a_controller_ends_with_it() {
-        let _hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut flag = 0u8;
-        // Another device, with nothing forced: untouched.
-        unsafe { end_controller_stereo(&raw mut flag) };
-        assert_eq!(flag, 0);
-        flag = 1;
-        unsafe { end_controller_stereo(&raw mut flag) };
-        assert_eq!(flag, 1, "the player's own, or the fallback's");
-        CONTROLLER_STEREO.store(true, Ordering::Release);
-        unsafe { end_controller_stereo(&raw mut flag) };
-        assert_eq!(flag, 0);
-        unsafe { end_controller_stereo(std::ptr::null_mut()) };
-    }
 
     #[test]
     fn logs_only_the_flag_bytes_and_forwards_the_original_arguments() {
@@ -1093,7 +710,6 @@ mod tests {
             }
         }
         let mut calls = 0usize;
-        let _hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
         let saved = ORIGINAL.swap(init as *const () as usize, Ordering::AcqRel);
         // SAFETY: the test initializer accepts a counter and null opaque arguments.
         let result = unsafe {
@@ -1110,165 +726,100 @@ mod tests {
         assert_eq!(calls, 1);
     }
 
-    /// Tests that put their own initializer behind the hook.
-    static HOOK: Mutex<()> = Mutex::new(());
-
-    /// A stand-in for the title's audio manager with the two counts set.
-    #[repr(C, align(16))]
-    struct Manager([u8; 0x540]);
-
-    fn manager(streams: u32, rings: u32) -> Manager {
-        let mut m = Manager([0; 0x540]);
-        m.0[STREAM_COUNT..STREAM_COUNT + 4].copy_from_slice(&streams.to_le_bytes());
-        m.0[RING_COUNT..RING_COUNT + 4].copy_from_slice(&rings.to_le_bytes());
-        m
+    fn kind(form_factor: Option<u32>, channels: Option<u16>) -> EndpointKind {
+        EndpointKind {
+            form_factor,
+            channels,
+        }
     }
 
     #[test]
-    fn manager_counts_read_both_fields_and_refuse_a_null_manager() {
-        let m = manager(0x0102_0304, 7);
-        // SAFETY: a full stand-in manager, or null.
-        unsafe {
-            assert_eq!(manager_counts(m.0.as_ptr().cast()), Some((0x0102_0304, 7)));
-            assert_eq!(manager_counts(std::ptr::null()), None);
-            assert!(may_reenter(manager(0, 0).0.as_ptr().cast()));
-            assert!(!may_reenter(std::ptr::null()));
-            for (streams, rings) in [(1, 0), (0, 1), (2, 3)] {
-                assert!(!may_reenter(manager(streams, rings).0.as_ptr().cast()));
+    fn auto_goes_by_form_factor_then_channels_then_the_title() {
+        let auto = |form_factor, channels, title| {
+            effective_headphones(None, kind(form_factor, channels), title)
+        };
+        // Headphones and headsets, virtual 7.1 ones included.
+        for form_factor in [Some(3), Some(5)] {
+            for channels in [None, Some(2), Some(8)] {
+                assert_eq!(auto(form_factor, channels, 0), 1);
+            }
+        }
+        // Speakers, LineLevel, passthrough, SPDIF, HDMI.
+        for form_factor in [Some(1), Some(2), Some(7), Some(8), Some(9)] {
+            for channels in [None, Some(2), Some(6), Some(8)] {
+                assert_eq!(auto(form_factor, channels, 1), 0);
+            }
+        }
+        for form_factor in [None, Some(0), Some(6), Some(10)] {
+            assert_eq!(auto(form_factor, Some(6), 1), 0);
+            for channels in [None, Some(1), Some(2)] {
+                assert_eq!(auto(form_factor, channels, 0x1234_5601), 0x1234_5601);
+                assert_eq!(auto(form_factor, channels, 0), 0);
             }
         }
     }
 
-    /// A manager the failed init left with streams or rings makes the
-    /// fallback stop before it probes, enumerates or calls the title again,
-    /// both when entered directly and behind the hook.
-    #[cfg(windows)]
     #[test]
-    fn leftover_streams_or_rings_mean_no_extra_initializer_call() {
-        static CALLS: AtomicUsize = AtomicUsize::new(0);
-        unsafe extern "system" fn failing(
+    fn the_headphones_setting_overrides_every_endpoint() {
+        assert_eq!(headphones_override(None), None);
+        for auto in ["auto", "", "yes", "2"] {
+            assert_eq!(headphones_override(Some(auto)), None);
+        }
+        assert_eq!(headphones_override(Some(" 1 ")), Some(true));
+        assert_eq!(headphones_override(Some("0")), Some(false));
+        for form_factor in [None, Some(1), Some(3), Some(5), Some(9), Some(10)] {
+            for channels in [None, Some(2), Some(6)] {
+                let kind = kind(form_factor, channels);
+                assert_eq!(
+                    effective_headphones(headphones_override(Some("1")), kind, 0),
+                    1
+                );
+                assert_eq!(
+                    effective_headphones(headphones_override(Some("0")), kind, 1),
+                    0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_call_already_has_the_derived_flag() {
+        unsafe extern "system" fn init(
+            this: *mut c_void,
             _: *mut c_void,
-            _: *mut c_void,
-            _: u32,
+            headphones: u32,
             _: u32,
             _: *const c_void,
         ) -> u32 {
-            CALLS.fetch_add(1, Ordering::SeqCst);
-            0x100
+            // SAFETY: the test passes its own list for the duration of the call.
+            unsafe { (*this.cast::<Vec<u32>>()).push(headphones) };
+            1
         }
-        for (streams, rings) in [(0, 1), (1, 0), (4, 2)] {
-            let mut m = manager(streams, rings);
-            // SAFETY: a full stand-in manager; the device is null.
+        let calls = |forced, kind, title| {
+            let mut calls: Vec<u32> = Vec::new();
+            // SAFETY: the test initializer accepts the list and null arguments.
             let ret = unsafe {
-                recover_spatial_init(
-                    failing,
-                    m.0.as_mut_ptr().cast(),
+                init_endpoint(
+                    init,
+                    forced,
+                    kind,
+                    (&raw mut calls).cast(),
                     std::ptr::null_mut(),
-                    1,
+                    title,
                     0,
                     std::ptr::null(),
-                    Instant::now(),
                 )
             };
-            assert_eq!(ret, 0);
-        }
-        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
-
-        let _hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
-        let saved = ORIGINAL.swap(failing as *const () as usize, Ordering::AcqRel);
-        BACKOFF.lock().unwrap_or_else(PoisonError::into_inner).failed_at = None;
-        let mut m = manager(0, 1);
-        for _ in 0..2 {
-            // SAFETY: a full stand-in manager, a null device and config; the
-            // changed flag's low byte is 0, so no endpoint is queried.
-            let ret = unsafe {
-                hook_spatial_init(m.0.as_mut_ptr().cast(), std::ptr::null_mut(), 0, 0x100, std::ptr::null())
-            };
-            assert_eq!(ret & 0xFF, 0);
-        }
-        BACKOFF.lock().unwrap_or_else(PoisonError::into_inner).failed_at = None;
-        ORIGINAL.store(saved, Ordering::Release);
-        // Only the title's own two calls.
-        assert_eq!(CALLS.load(Ordering::SeqCst), 2);
-    }
-
-    #[test]
-    fn a_pass_that_recovers_nothing_is_not_repeated_for_two_seconds() {
-        use std::cell::Cell;
-
-        let backoff = Mutex::new(Backoff::default());
-        let t0 = Instant::now();
-        let passes = Cell::new(0);
-        let attempt = |at: Instant, result: u32| {
-            with_backoff(&backoff, || at, 0x100, || {
-                passes.set(passes.get() + 1);
-                result
-            })
+            assert_eq!(ret, 1);
+            calls
         };
-        let ms = Duration::from_millis;
-
-        // Two failures 100 ms apart: one enumeration, then the title's own
-        // failure is returned as it is.
-        assert_eq!(attempt(t0, 0), 0);
-        assert_eq!(attempt(t0 + ms(100), 0), 0x100);
-        assert_eq!(attempt(t0 + ms(1_999), 1), 0x100);
-        assert_eq!(passes.get(), 1);
-        // Tried again from two seconds on.
-        assert_eq!(attempt(t0 + RECOVERY_BACKOFF, 0), 0);
-        assert_eq!(passes.get(), 2);
-        assert_eq!(attempt(t0 + ms(4_000), 1), 1);
-        assert_eq!(passes.get(), 3);
-        // A recovery clears the wait: the next failure is tried at once.
-        assert_eq!(attempt(t0 + ms(4_100), 0), 0);
-        assert_eq!(passes.get(), 4);
-    }
-
-    /// While a pass runs, a second call (from another thread, or re-entered
-    /// from inside the pass) returns the title's failure without its own
-    /// pass; the flag is released when the pass returns or panics.
-    #[test]
-    fn a_second_call_during_a_pass_does_not_run_another() {
-        use std::sync::mpsc;
-
-        let backoff = Mutex::new(Backoff::default());
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-
-        // Re-entered from inside the pass.
-        let nested = with_backoff(&backoff, || t0, 0x100, || {
-            with_backoff(&backoff, || t0, 0x200, || unreachable!("a nested pass ran"))
-        });
-        assert_eq!(nested, 0x200);
-        assert!(!backoff.lock().unwrap().in_progress);
-
-        // From another thread while the first pass is held open.
-        let (entered_tx, entered_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel::<()>();
-        let shared = &backoff;
-        let other = std::thread::scope(|scope| {
-            let first = scope.spawn(move || {
-                with_backoff(shared, || t0 + ms(10_000), 0x100, || {
-                    entered_tx.send(()).unwrap();
-                    release_rx.recv().unwrap();
-                    1
-                })
-            });
-            entered_rx.recv().unwrap();
-            let other = with_backoff(&backoff, || t0 + ms(10_000), 0x300, || unreachable!("passes overlapped"));
-            release_tx.send(()).unwrap();
-            assert_eq!(first.join().unwrap(), 1);
-            other
-        });
-        assert_eq!(other, 0x300);
-        assert!(!backoff.lock().unwrap().in_progress);
-
-        // A panicking pass releases the flag too; the next call runs.
-        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            with_backoff(&backoff, || t0 + ms(20_000), 0x100, || panic!("pass failed"))
-        }));
-        assert!(panicked.is_err());
-        assert!(!backoff.lock().unwrap_or_else(PoisonError::into_inner).in_progress);
-        assert_eq!(with_backoff(&backoff, || t0 + ms(20_000), 0x100, || 1), 1);
+        assert_eq!(calls(None, kind(Some(9), Some(6)), 1), [0]);
+        assert_eq!(calls(None, kind(Some(1), Some(6)), 1), [0]);
+        assert_eq!(calls(None, kind(Some(10), Some(6)), 1), [0]);
+        assert_eq!(calls(None, kind(Some(3), Some(2)), 0), [1]);
+        assert_eq!(calls(None, kind(Some(5), Some(2)), 0), [1]);
+        assert_eq!(calls(Some(true), kind(Some(9), Some(6)), 0), [1]);
+        assert_eq!(calls(Some(false), kind(Some(3), Some(2)), 1), [0]);
     }
 
     fn cand(
@@ -1286,7 +837,6 @@ mod tests {
             form_factor,
             spatial_ok,
             format_count,
-            controller: false,
         }
     }
 
@@ -1420,122 +970,6 @@ mod tests {
         // Null pointer is a safe no-op.
         let r_null = unsafe { retry_with_force_stereo(std::ptr::null_mut(), || 1) };
         assert_eq!(r_null, 0);
-    }
-
-    /// The title's initializer as the tests want it: which outputs it was
-    /// called on and whether in stereo.
-    struct Title<'a> {
-        stereo: *mut u8,
-        calls: Vec<(&'a str, bool)>,
-    }
-
-    impl<'a> Title<'a> {
-        /// Tries `outputs`; `works` says which calls succeed.
-        fn open(
-            &mut self,
-            outputs: &[(&'a str, bool)],
-            works: impl Fn(&str, bool) -> bool,
-        ) -> Opened<&'a str> {
-            let m = manager(0, 0);
-            // SAFETY: a full stand-in manager and the test's own flag.
-            unsafe {
-                open(m.0.as_ptr().cast(), self.stereo, outputs.iter().copied(), |&name| {
-                    let stereo = self.stereo.as_ref().is_some_and(|&on| on != 0);
-                    self.calls.push((name, stereo));
-                    u32::from(works(name, stereo))
-                })
-            }
-        }
-    }
-
-    /// A pad that would open with its four channels, and not in stereo.
-    #[test]
-    fn a_controller_is_never_opened_without_stereo() {
-        let _hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut flag = 0u8;
-        let mut title = Title { stereo: &raw mut flag, calls: Vec::new() };
-        assert_eq!(title.open(&[("pad", true)], |_, stereo| !stereo), Opened::No);
-        assert_eq!(title.calls, [("pad", true)]);
-        assert_eq!(flag, 0, "given back");
-        assert!(!CONTROLLER_STEREO.load(Ordering::Acquire));
-
-        // Stereo cannot be asked for: not called at all.
-        let mut title = Title { stereo: std::ptr::null_mut(), calls: Vec::new() };
-        assert_eq!(title.open(&[("pad", true)], |_, _| true), Opened::No);
-        assert!(title.calls.is_empty());
-
-        // It works in stereo: the flag is this module's to end.
-        let mut title = Title { stereo: &raw mut flag, calls: Vec::new() };
-        assert_eq!(title.open(&[("pad", true)], |_, stereo| stereo), Opened::On("pad", 1));
-        assert_eq!(flag, 1);
-        // SAFETY: the test's own flag.
-        unsafe { end_controller_stereo(&raw mut flag) };
-        assert_eq!(flag, 0);
-
-        // In stereo already, by the player or an earlier retry: opened, and
-        // the flag is not this module's.
-        flag = 1;
-        let mut title = Title { stereo: &raw mut flag, calls: Vec::new() };
-        assert_eq!(title.open(&[("pad", true)], |_, stereo| stereo), Opened::On("pad", 1));
-        assert_eq!(title.calls, [("pad", true)]);
-        // SAFETY: as above.
-        unsafe { end_controller_stereo(&raw mut flag) };
-        assert_eq!(flag, 1);
-    }
-
-    /// The chosen output fails with a pad among the others, which offers more
-    /// than they do: it comes last, in stereo.
-    #[test]
-    fn the_fallback_takes_a_controller_last_and_only_in_stereo() {
-        let _hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
-        let candidates = [
-            CandidateInfo { controller: true, ..cand(0, "{pad}", "Headphones (DualSense Wireless Controller)", Some(3), true, 9) },
-            cand(1, "{virtual}", "CABLE Input", Some(10), true, 1),
-            cand(2, "{speakers}", "Speakers (Realtek Audio)", Some(1), true, 2),
-        ];
-        let order = rank_fallback_candidates(&candidates, Some("{gone}"));
-        assert_eq!(order, [2, 1, 0]);
-        let outputs: Vec<(&str, bool)> =
-            order.iter().map(|&i| (candidates[i].id.as_deref().unwrap(), candidates[i].controller)).collect();
-
-        let mut flag = 0u8;
-        let mut title = Title { stereo: &raw mut flag, calls: Vec::new() };
-        assert_eq!(title.open(&outputs, |name, _| name != "{speakers}"), Opened::On("{virtual}", 1));
-        assert_eq!(title.calls, [("{speakers}", false), ("{speakers}", true), ("{virtual}", false)]);
-        assert_eq!(flag, 0);
-
-        // Only the pad is left.
-        let mut title = Title { stereo: &raw mut flag, calls: Vec::new() };
-        assert_eq!(title.open(&outputs, |name, _| name == "{pad}"), Opened::On("{pad}", 1));
-        assert_eq!(title.calls.last(), Some(&("{pad}", true)));
-        assert!(!title.calls.contains(&("{pad}", false)));
-        // SAFETY: the test's own flag.
-        unsafe { end_controller_stereo(&raw mut flag) };
-        assert_eq!(flag, 0);
-
-        // And it does not open in stereo: the title is not on it otherwise.
-        let mut title = Title { stereo: &raw mut flag, calls: Vec::new() };
-        assert_eq!(title.open(&outputs, |name, stereo| name == "{pad}" && !stereo), Opened::No);
-        assert_eq!(flag, 0);
-    }
-
-    /// Streams or rings left by a failed call end it, for a controller too.
-    #[test]
-    fn nothing_more_is_tried_on_what_a_failed_call_left_behind() {
-        let _hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
-        for outputs in [[("speakers", false), ("pad", true)], [("pad", true), ("speakers", false)]] {
-            let (mut m, mut flag, mut calls) = (manager(0, 0), 0u8, 0);
-            let this = m.0.as_mut_ptr();
-            // SAFETY: a full stand-in manager and the test's own flag.
-            let opened = unsafe {
-                open(this.cast(), &raw mut flag, outputs, |_| {
-                    calls += 1;
-                    this.add(RING_COUNT).write(1);
-                    0
-                })
-            };
-            assert_eq!((opened, calls, flag), (Opened::LeftBehind, 1, 0));
-        }
     }
 
     #[test]

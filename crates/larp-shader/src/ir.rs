@@ -281,7 +281,7 @@ pub fn build(code: &[u8], wave64: bool, vgprs: u16) -> Result<Program, ShaderErr
 /// mask it is; otherwise its halves come back as two scalars. A lane that holds other
 /// scalars elsewhere (the compiler reuses lanes) has such pairs all the same, one by one: a
 /// save of a pair into two lanes and the restores that read exactly that save, with no write
-/// to the lanes on the way ([`site_pairs`]; ported from our VEX commit 077f9da, Bruno
+/// to the lanes on the way ([`site_pairs`]; ported from our VIctory commit 077f9da, Bruno
 /// Magalhães).
 fn unspill(
     list: &mut [gfx10::Instruction],
@@ -486,7 +486,7 @@ fn unspill(
         .collect();
     let mut webs = site_webs(&candidates, &parks, &partner, &graph);
     // A code of its own for every parked lane that has none yet, from the codes `left` has free.
-    // Adapted from @contributors (contributors/Whiskey v0.1.1).
+    // Adapted from @frizzynero (nerofrizzy/Whiskey v0.1.1).
     let single_codes = |mut left: [bool; 256]| -> Option<Vec<((u8, u32), u8)>> {
         let mut out = Vec::new();
         for &slot in slots.iter().filter(|&&s| !codes.iter().any(|c| c.0 == s)) {
@@ -1034,6 +1034,113 @@ pub(crate) fn without_early_outs(p: &Program) -> Option<Program> {
     strip(p, which)
 }
 
+/// Route both sides of an entry EXECZ around one common group barrier,
+/// then test the unchanged EXEC again. Rebuild SSA for the new edges.
+/// Adapted from larp-more-better (GPL-3.0-or-later), #67 and #88.
+pub(crate) fn reconverge_entry_barrier(program: &Program) -> Option<Program> {
+    let entry = program.blocks.first()?;
+    let Exit::Branch { taken, not_taken } = entry.exit else {
+        return None;
+    };
+    let guard = entry.insts.last()?;
+    if guard.name() != "s_cbranch_execz" || !entry.preds.is_empty() {
+        return None;
+    }
+    if program.blocks[taken]
+        .phis
+        .iter()
+        .any(|phi| phi.reg == Reg::Scc)
+    {
+        return None;
+    }
+    let mut barriers = program.blocks.iter().enumerate().flat_map(|(block, code)| {
+        code.insts
+            .iter()
+            .enumerate()
+            .filter(|(_, inst)| inst.name() == "s_barrier")
+            .map(move |(index, _)| (block, index))
+    });
+    let (site, index) = barriers.next()?;
+    if barriers.next().is_some() || site == 0 || site == taken {
+        return None;
+    }
+    let writes_exec = |inst: &Inst| {
+        inst.writes
+            .iter()
+            .any(|w| matches!(w.0, Reg::S(c) if c == EXEC || c == EXEC + 1))
+    };
+    let mut prefix = vec![not_taken];
+    let mut visited = std::collections::HashSet::new();
+    while let Some(block) = prefix.pop() {
+        if block == taken {
+            return None;
+        }
+        if !visited.insert(block) {
+            continue;
+        }
+        let code = &program.blocks[block];
+        let before_barrier = if block == site {
+            &code.insts[..index]
+        } else {
+            &code.insts[..]
+        };
+        if before_barrier.iter().any(writes_exec) {
+            return None;
+        }
+        if block != site {
+            let successors = code.exit.successors();
+            if successors.is_empty() || successors.iter().any(|&next| next <= block) {
+                return None;
+            }
+            prefix.extend(successors);
+        }
+    }
+    let entered_elsewhere = visited.iter().any(|&block| {
+        program.blocks[block]
+            .preds
+            .iter()
+            .any(|&pred| pred != 0 && (!visited.contains(&pred) || pred == site))
+    });
+    if !visited.contains(&site) || entered_elsewhere {
+        return None;
+    }
+    let mut blocks = program.blocks.clone();
+    let meeting = blocks.len();
+    let tail = blocks[site].insts.split_off(index + 1);
+    let barrier = blocks[site].insts.pop()?;
+    let tail_offset = tail
+        .first()
+        .map_or(barrier.machine.offset + 4, |inst| inst.machine.offset);
+    let old_exit = blocks[site].exit;
+    blocks[0].exit = Exit::Branch {
+        taken: meeting,
+        not_taken,
+    };
+    blocks[site].exit = Exit::Jump(meeting);
+    blocks.push(Block {
+        offset: barrier.machine.offset,
+        preds: Vec::new(),
+        phis: Vec::new(),
+        insts: vec![barrier, guard.clone()],
+        exit: Exit::Branch {
+            taken,
+            not_taken: meeting + 1,
+        },
+    });
+    blocks.push(Block {
+        offset: tail_offset,
+        preds: Vec::new(),
+        phis: Vec::new(),
+        insts: tail,
+        exit: old_exit,
+    });
+    for block in &mut blocks {
+        block.phis.clear();
+    }
+    link(&mut blocks);
+    Some(rename(blocks, program.wave64, program.vgprs))
+}
+
 /// `p` with the branches closing the blocks of `which` left out (each with the block it
 /// goes on to): an `s_cbranch_execz` keeps its instruction as the mark of where a wave would
 /// have left ([`left`]); the other branch (an `s_cbranch_execnz` over a far jump, see
@@ -1372,7 +1479,7 @@ fn far_jump_to_end(p: &Program, b: usize) -> bool {
 /// Where the lanes that stay go when block `b` ends in an early-out: `s_cbranch_execz` to a
 /// block that only ends the program, or `s_cbranch_execnz` whose other way is a far jump to
 /// such a block (a program too long for the branch to reach its end). The branch is then
-/// left out and the code goes on there. The far jump form is ported from our VEX commit
+/// left out and the code goes on there. The far jump form is ported from our VIctory commit
 /// 077f9da (Bruno Magalhães).
 fn early_out_continuation(p: &Program, b: usize) -> Option<usize> {
     let Exit::Branch { taken, not_taken } = p.blocks[b].exit else {
@@ -1782,7 +1889,7 @@ fn single_source(copy: &std::collections::HashMap<Value, Value>, phi: &Phi) -> O
 /// Adds to `copy` the scalar phis that pass one value through (a join of branches none of
 /// which changed it, one after the other, as the console's compiler leaves them): such a phi
 /// is a copy of that value. A phi that merges a real change is not. Repeats until no phi is
-/// added, for a phi may pass through the ones before it. Ported from our VEX commit 077f9da
+/// added, for a phi may pass through the ones before it. Ported from our VIctory commit 077f9da
 /// (Bruno Magalhães).
 fn copy_through_phis(p: &Program, copy: &mut std::collections::HashMap<Value, Value>) {
     let mut added = true;
@@ -2621,4 +2728,37 @@ mod worker_unwind {
         assert_eq!(result, (42, true));
         assert_eq!(modes(), [false; 4]);
     }
+}
+
+#[test]
+fn reconverge_entry_barrier_preserves_the_guard_and_rejects_unsafe_prefixes() {
+    let program = |body: &[u32]| {
+        let mut words = vec![0x7D84_0080, 0xBE94_246A, 0xBF88_0000 | body.len() as u32];
+        words.extend_from_slice(body);
+        words.extend([0xBEFE_0414, 0xBF81_0000]);
+        build(&words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>(), true, 16).unwrap()
+    };
+    let met = reconverge_entry_barrier(&program(&[0x7E02_0281, 0xBF8A_0000, 0x7E04_0282]))
+        .expect("an entry skip over the barrier");
+    let Exit::Branch {
+        taken: meeting,
+        not_taken: writer,
+    } = met.blocks[0].exit
+    else {
+        panic!("{:?}", met.blocks[0].exit);
+    };
+    assert_eq!(met.blocks[writer].exit, Exit::Jump(meeting));
+    let names: Vec<_> = met.blocks[meeting].insts.iter().map(Inst::name).collect();
+    assert_eq!(names, ["s_barrier", "s_cbranch_execz"]);
+    let Exit::Branch {
+        taken: skip,
+        not_taken: reader,
+    } = met.blocks[meeting].exit
+    else {
+        panic!("{:?}", met.blocks[meeting].exit);
+    };
+    assert_eq!(met.blocks[reader].exit, Exit::Jump(skip));
+    assert_eq!(met.blocks[reader].insts[0].name(), "v_mov_b32");
+    assert!(reconverge_entry_barrier(&program(&[0xBF8A_0000, 0xBF8A_0000])).is_none());
+    assert!(reconverge_entry_barrier(&program(&[0xBEFE_0414, 0xBF8A_0000])).is_none());
 }

@@ -4,8 +4,8 @@
 //! The title draws a control's prompt as an icon of one UI movie, picked by
 //! an icon number, and has icons for gamepad controls only. [`key_caps`]
 //! redraws that movie: each icon becomes the key that the keyboard's stand-in
-//! gamepad binds to the icon's control. [`playstation`] redraws the letters
-//! of the buttons as a PlayStation pad's symbols. [`hook`] hands the redrawn
+//! gamepad binds to the icon's control. [`playstation`] redraws each icon
+//! as a PlayStation pad's. [`hook`] hands the redrawn
 //! movie to the title. The movie is recognised by its structure, and nothing
 //! of it is kept here. Prompts do not follow rebinding; they follow a device
 //! change only from the next load of the icon movie (`hook::Pick`), and the
@@ -21,14 +21,14 @@ use larp_core::pad::{
 };
 use larp_formats::abc::{Abc, Body, Code, SPRITE_ASSET_ANCESTRY};
 use larp_formats::gfx::{
-    self, Change, Contour, Depth, Movie, Placement, Point, ShapeBody, Sprite,
+    self, Change, Contour, Depth, Edge, Movie, Placement, Point, ShapeBody, Sprite,
 };
 
 #[cfg(windows)]
 mod font;
 #[cfg(windows)]
 pub mod hook;
-mod picture;
+mod keys;
 mod playstation;
 
 /// What the icon movie's button pictures become.
@@ -36,7 +36,7 @@ mod playstation;
 pub enum Style {
     /// Key caps of the keys the keyboard's stand-in gamepad binds.
     KeyCaps,
-    /// A PlayStation pad's symbols, in the title's own button frames.
+    /// A PlayStation pad's buttons and sticks.
     PlayStation,
 }
 
@@ -53,7 +53,7 @@ impl Style {
     ) -> Result<Vec<u8>, Refusal> {
         match self {
             Self::KeyCaps => key_caps(movie, glyph),
-            Self::PlayStation => playstation::playstation(movie, glyph),
+            Self::PlayStation => playstation::playstation(movie),
         }
     }
 }
@@ -149,6 +149,9 @@ const FACE_BUTTONS: [PadControl; 4] = [PadControl::A, PadControl::B, PadControl:
 /// One icon cell: 64 pixels of 20 twips, the size of the title's own icon
 /// pictures (Series 1.0.2.1).
 const CELL_TWIPS: i32 = 1280;
+/// The cap's distance from the cell's edge and its corner radius.
+const CAP_MARGIN_TWIPS: i32 = 50;
+const CAP_RADIUS_TWIPS: i32 = 220;
 /// The label's distance from the cell's edge.
 const LABEL_MARGIN_TWIPS: i32 = 250;
 /// The tallest a row of a label is drawn: half the cell, so that a letter
@@ -173,7 +176,8 @@ pub(crate) struct Glyph {
 }
 
 /// What a key cap shows for a virtual key; `None` for a key without one.
-/// Mouse buttons (virtual keys 1, 2, 4, 5 and 6) and the modifiers are there
+/// Mouse buttons (virtual keys 1, 2, 4, 5 and 6), the wheel (14 and 15, which are
+/// no keys) and the modifiers are there
 /// for the mouse and keyboard bindings ([`use_bound_keys`]); the stand-in
 /// pad binds none of them.
 fn key_label(virtual_key: u8) -> Option<&'static str> {
@@ -185,6 +189,8 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         0x04 => "MMB",
         0x05 => "M4",
         0x06 => "M5",
+        0x0E => "Wheel\u{2191}",
+        0x0F => "Wheel\u{2193}",
         VK_BACK => "\u{232B}",
         VK_TAB => "Tab",
         VK_RETURN => "\u{21B5}",
@@ -193,6 +199,7 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         0xA1 => "RShift",
         0x11 | 0xA2 | 0xA3 => "Ctrl",
         0x12 | 0xA4 | 0xA5 => "Alt",
+        0x13 => "Pause",
         0x14 => "Caps",
         VK_ESCAPE => "Esc",
         0x20 => "Space",
@@ -204,8 +211,19 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         VK_UP => "\u{2191}",
         VK_RIGHT => "\u{2192}",
         VK_DOWN => "\u{2193}",
+        0x2C => "PrtSc",
         0x2D => "Ins",
         0x2E => "Del",
+        0x5B | 0x5C => "Win",
+        0x5D => "Menu",
+        0x6A => "Num*",
+        0x6B => "Num+",
+        0x6D => "Num-",
+        0x6E => "Num.",
+        0x6F => "Num/",
+        0x90 => "NumLk",
+        0x91 => "ScrLk",
+        0xBA..=0xC0 | 0xDB..=0xDE => sign(printed_sign(virtual_key)?)?,
         0x60..=0x69 => [
             "Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9",
         ][usize::from(virtual_key - 0x60)],
@@ -235,6 +253,30 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
     })
 }
 
+/// The label of a key that prints a sign.
+fn sign(printed: char) -> Option<&'static str> {
+    const SIGNS: &str = ";=,-./`[\\]'";
+    let at = SIGNS.find(printed)?;
+    SIGNS.get(at..=at)
+}
+
+/// What a sign's key prints on the player's keyboard, which differs from one
+/// layout to the next.
+#[cfg(all(windows, not(test)))]
+fn printed_sign(virtual_key: u8) -> Option<char> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MapVirtualKeyW};
+    // SAFETY: no preconditions. (A dead key's highest bit is set: no character.)
+    char::from_u32(unsafe { MapVirtualKeyW(virtual_key.into(), MAPVK_VK_TO_CHAR) })
+}
+
+/// The US layout's.
+#[cfg(any(not(windows), test))]
+fn printed_sign(virtual_key: u8) -> Option<char> {
+    let signs: &[u8] = if virtual_key < 0xDB { b";=,-./`" } else { b"[\\]'" };
+    let first = if virtual_key < 0xDB { 0xBA } else { 0xDB };
+    signs.get(usize::from(virtual_key.checked_sub(first)?)).map(|&sign| sign.into())
+}
+
 /// The letter the player's keyboard prints where the US layout has each of A to Z, for
 /// the letters read by their place (`larp_core::pad::LETTER_POSITIONS`): on AZERTY the
 /// prompt for forward shows Z, the key pressed, not W. Unset: the US letters.
@@ -253,7 +295,7 @@ static BOUND_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
 /// Has the prompts show `keys` (each control's keys, first choice first)
 /// instead of the stand-in pad's. Called before the hook is placed; `false`
 /// when keys were given already. A control that none of its keys can name
-/// (bound to the mouse wheel, or not at all: the right stick is the mouse)
+/// (not bound at all: the right stick is the mouse)
 /// keeps its gamepad picture.
 pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
     BOUND_KEYS.set(keys).is_ok()
@@ -438,6 +480,30 @@ fn right_stick_mouse_labels(controls: &[PadControl]) -> Option<Vec<&'static str>
         [PadControl::RightStickLeft] => Some(vec!["M\u{2190}"]),
         [PadControl::RightStickRight] => Some(vec!["M\u{2192}"]),
         _ => Some(vec!["Mouse"]),
+    }
+}
+
+/// The key cap: a rounded square, clockwise.
+fn cap() -> Contour {
+    let (low, high) = (CAP_MARGIN_TWIPS, CELL_TWIPS - CAP_MARGIN_TWIPS);
+    let (near, far) = (low + CAP_RADIUS_TWIPS, high - CAP_RADIUS_TWIPS);
+    let point = |x, y| Point { x, y };
+    let corner = |cx, cy, x, y| Edge::Curve {
+        control: point(cx, cy),
+        to: point(x, y),
+    };
+    Contour {
+        start: point(near, low),
+        edges: vec![
+            Edge::Line(point(far, low)),
+            corner(high, low, high, near),
+            Edge::Line(point(high, far)),
+            corner(high, high, far, high),
+            Edge::Line(point(near, high)),
+            corner(low, high, low, far),
+            Edge::Line(point(low, near)),
+            corner(low, low, near, low),
+        ],
     }
 }
 
@@ -638,8 +704,8 @@ fn read_icons(movie: &[u8]) -> Result<Icons<'_>, Refusal> {
     Ok(Icons { movie, icons })
 }
 
-/// `movie` with each known icon drawn as a key cap, labelled with `glyph`'s
-/// outlines.
+/// `movie` with each known icon drawn as its key's picture ([`keys`]), or where
+/// there is none as a key cap labelled with `glyph`'s outlines.
 #[cfg_attr(
     not(any(windows, test)),
     expect(dead_code, reason = "only the Windows hook draws key caps")
@@ -657,58 +723,42 @@ fn draw_key_caps(
     labels: &dyn Fn(&[PadControl]) -> Option<Vec<&'static str>>,
 ) -> Result<Vec<u8>, Refusal> {
     let Icons { movie, icons } = read_icons(movie)?;
+    let mut bodies: Vec<ShapeBody> = Vec::new();
+    // The icons no picture was drawn for, and their labels.
+    let mut plain: Vec<(&[u16], Vec<&'static str>)> = Vec::new();
+    for (number, shapes) in &icons {
+        let Some((controls, keys)) = controls(*number).and_then(|c| Some((c, labels(c)?))) else {
+            continue;
+        };
+        match keys::picture(controls, &keys).and_then(|layers| playstation::drawn_as(&layers, shapes)) {
+            Some(drawn) => bodies.extend(drawn),
+            None => plain.push((shapes, keys)),
+        }
+    }
     // The font is asked for each character once.
     let mut asked = HashSet::new();
     let mut glyphs: HashMap<char, Glyph> = HashMap::new();
-    for character in icons
-        .iter()
-        .filter_map(|&(number, _)| labels(controls(number)?))
-        .flatten()
-        .flat_map(str::chars)
-    {
+    for character in plain.iter().flat_map(|(_, keys)| keys).flat_map(|key| key.chars()) {
         if asked.insert(character)
             && let Some(found) = glyph(character)
         {
             glyphs.insert(character, found);
         }
     }
-    let mut bodies: Vec<ShapeBody> = Vec::new();
-    for (number, shapes) in &icons {
-        // The back shape becomes the outline, the next one the face, and any
+    for (shapes, keys) in &plain {
+        // The back shape becomes the cap, the next one the label, and any
         // further ones nothing.
-        let [back, front, rest @ ..] = shapes.as_slice() else {
+        let [back, front, rest @ ..] = *shapes else {
             continue;
         };
-        let Some(keys) = controls(*number).and_then(labels) else {
-            continue;
-        };
-        // Keys with a picture of their own are drawn, not spelled out.
-        let picture = match keys.as_slice() {
-            &[key] => picture::picture(key),
-            keys => controls(*number)
-                .and_then(|controls| picture::cluster(controls, keys, &glyphs)),
-        };
-        // Any other key: its name on a cap.
-        let Some(picture) =
-            picture.or_else(|| label(&keys, &glyphs).map(|text| picture::text_cap(&text)))
+        let Some(label) = label(keys, &glyphs).and_then(|label| gfx::shape(*front, BLACK, &label))
         else {
             continue;
         };
         // Fill style 0, as the title's own shapes have it: with the cap's
         // colour as style 1, the first screen stayed black in one run.
-        let fills: Vec<_> = picture
-            .front
-            .iter()
-            .map(|(colour, parts)| (*colour, parts.as_slice()))
-            .collect();
-        let (Some(outline), Some(face)) = (
-            gfx::shape(*back, BLACK, &picture.back),
-            gfx::shape_fills(*front, &fills),
-        ) else {
-            // A malformed glyph must not blank this icon or suppress its neighbours.
-            continue;
-        };
-        bodies.extend([outline, face]);
+        bodies.push(gfx::shape(*back, WHITE, &[cap()]).ok_or(Refusal::Unreadable)?);
+        bodies.push(label);
         for &shape in rest {
             bodies.push(gfx::shape(shape, BLACK, &[]).ok_or(Refusal::Unreadable)?);
         }
@@ -771,39 +821,6 @@ fn cap_number(probe: &[u8]) -> Option<u8> {
 /// The base of the live icon classes.
 const LIVE_BASE: &[u8] = b"larp_live.LiveIcon";
 
-/// The package prefix of the title's own icon classes ([`ICON_CLASS`]).
-const TITLE_PLATFORM: &[u8] = b"platform_xbsx";
-/// The class the title's own icon sprites are bound to in a served movie,
-/// once the title's class names are live icons: the icon number follows.
-/// As long as [`ICON_CLASS`], in its package.
-const BEFORE_CLASS: &[u8] = b"platform_xbsx.input_icons.Main_Before_";
-const _: () = assert!(BEFORE_CLASS.len() == ICON_CLASS.len());
-/// What the names the title's own icon sprites were exported under end in
-/// once those names belong to live icons.
-const BEFORE_EXPORT: &[u8] = b".larp_before";
-
-fn before_class(number: u32) -> Vec<u8> {
-    let mut class = BEFORE_CLASS.to_vec();
-    class.extend(number.to_string().bytes());
-    class
-}
-
-/// Whether the title's own icon classes and exported icons become live icons
-/// in a served movie as well (`LARP_PROMPTS_LIVE_SYMBOLS=1`). Off, only what
-/// the title looks up is live: hint boxes already on screen keep their look
-/// until the title draws them again.
-fn live_symbols() -> bool {
-    std::env::var("LARP_PROMPTS_LIVE_SYMBOLS").is_ok_and(|value| value.trim() == "1")
-}
-
-/// How many of the title's own icons the last movie made by
-/// [`with_alternates`] shows as live icons.
-static LIVE_SYMBOLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-pub(crate) fn live_symbol_count() -> u32 {
-    LIVE_SYMBOLS.load(Ordering::Relaxed)
-}
-
 /// The class name of icon `number` under `platform`.
 pub(crate) fn icon_class(platform: &[u8], number: u32) -> Vec<u8> {
     let mut class = platform.to_vec();
@@ -824,9 +841,8 @@ pub(crate) struct Exported {
 /// each number of `numbers` a live class whose instances hold an instance
 /// of that icon in each look (`classes`: the class of each look of
 /// [`LOOKS`]) and show the one whose marker the probe answers with, frame
-/// by frame. Those of `title_named` (bits of icon numbers) are defined
-/// under the title's own icon class name as well.
-fn live_classes(abc: &mut Abc, numbers: &[(u32, Vec<Vec<u8>>)], title_named: u64) -> Option<()> {
+/// by frame.
+fn live_classes(abc: &mut Abc, numbers: &[(u32, Vec<Vec<u8>>)]) -> Option<()> {
     let object = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..1]);
     let sprite = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..6]);
     let markers: Vec<u32> = LOOK_MARKERS
@@ -848,7 +864,7 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, Vec<Vec<u8>>)], title_named: u64
         if !numbers.iter().any(|(_, classes)| classes.len() == count) {
             continue;
         }
-        live_base(abc, numbers, &sprite, &markers[..count], base_name, title_named)?;
+        live_base(abc, numbers, &sprite, &markers[..count], base_name)?;
     }
     Some(())
 }
@@ -859,7 +875,6 @@ fn live_base(
     sprite: &[u32],
     markers: &[u32],
     base_name: &[u8],
-    title_named: u64,
 ) -> Option<()> {
     let count = markers.len();
     let base = abc.class_name(base_name)?;
@@ -958,26 +973,21 @@ fn live_base(
         if classes.len() != count {
             continue;
         }
-        let looks: Vec<u32> = classes.iter().map(|class| abc.class_name(class)).collect::<Option<_>>()?;
-        let probe = if count == 3 { abc.string(LOOK_PROBE) } else { abc.string(&cap_probe(*number)?) };
-        // The title's own name too, for the icons it makes without the
-        // lookup: by its class, or placing the sprite it was exported as.
-        let title = title_named & (1u64 << number) != 0;
-        for platform in [LIVE_PLATFORM, TITLE_PLATFORM].into_iter().take(1 + usize::from(title)) {
-            let name = abc.class_name(&icon_class(platform, *number))?;
-            let mut code = Code::new().getlocal(0).pushscope().getlocal(0);
-            for &class in &looks {
-                code = code.getlex(class);
-            }
-            code = code.pushstring(probe).constructsuper(count as u32 + 1).returnvoid();
-            let constructor = Body {
-                parameters: 0,
-                max_stack: count as u32 + 2,
-                locals: 1,
-                code,
-            };
-            abc.class(name, &live_ancestry, constructor, &[], Vec::new())?;
+        let name = abc.class_name(&icon_class(LIVE_PLATFORM, *number))?;
+        let mut code = Code::new().getlocal(0).pushscope().getlocal(0);
+        for class in classes {
+            let class = abc.class_name(class)?;
+            code = code.getlex(class);
         }
+        let probe = if count == 3 { abc.string(LOOK_PROBE) } else { abc.string(&cap_probe(*number)?) };
+        code = code.pushstring(probe).constructsuper(count as u32 + 1).returnvoid();
+        let constructor = Body {
+            parameters: 0,
+            max_stack: count as u32 + 2,
+            locals: 1,
+            code,
+        };
+        abc.class(name, &live_ancestry, constructor, &[], Vec::new())?;
     }
     Some(())
 }
@@ -986,13 +996,8 @@ fn add_gameplay_caps(classes: &mut Vec<Vec<u8>>, number: u32, key_icons: u64, dr
     let keyboard = alternate_platform(Some(Style::KeyCaps));
     for source in FOOT_SOURCES {
         let icon = PAD_ICONS[usize::from(source)];
-        // The destination's literal key may now press a different button.
-        // If the source sprite couldn't be copied, keep the destination's pad picture.
-        classes.push(if key_icons & (1 << icon) != 0 {
-            icon_class(keyboard, icon)
-        } else {
-            classes[0].clone()
-        });
+        let shown = if key_icons & (1 << icon) != 0 { icon } else { number };
+        classes.push(icon_class(keyboard, shown));
     }
     // Exit already has the last on-foot look (Y).
     let driving = |icon| {
@@ -1117,44 +1122,9 @@ pub(crate) fn with_alternates(
             (number, classes)
         })
         .collect();
-    // The title's own icon classes, and the names its icon sprites are
-    // exported under, become live icons as well: hint boxes make icons from
-    // those without the lookup, and kept the look the movie was loaded in.
-    // The title's sprites keep a class and names of their own.
-    let renames: Vec<(Vec<u8>, Vec<u8>)> = if live_symbols() {
-        live.iter().map(|(number, _)| (icon_class(TITLE_PLATFORM, *number), before_class(*number))).collect()
-    } else {
-        Vec::new()
-    };
-    let renamed = if renames.is_empty() { None } else { movie.with_classes_renamed(&renames, BEFORE_EXPORT) };
-    let renamed_movie = renamed.as_ref().and_then(|renamed| Movie::parse(&renamed.movie));
-    let found: &[(Vec<u8>, Vec<Vec<u8>>)] = match (&renamed, &renamed_movie) {
-        (Some(renamed), Some(_)) => &renamed.found,
-        _ => &[],
-    };
-    let mut title_named = 0u64;
-    let mut symbols = Vec::with_capacity(found.len());
-    for (class, exports) in found {
-        let Some(number) = icon_number(class).filter(|&number| number < u64::BITS) else {
-            continue;
-        };
-        title_named |= 1 << number;
-        symbols.push(gfx::EmptySymbol { class: class.clone(), exports: exports.clone() });
-    }
-    if !renames.is_empty() {
-        let kept: Vec<String> = live.iter()
-            .filter(|(number, _)| title_named & (1 << number) == 0)
-            .map(|(number, _)| String::from_utf8_lossy(&icon_class(TITLE_PLATFORM, *number)).into_owned())
-            .collect();
-        if !kept.is_empty() {
-            tracing::warn!(classes = kept.join(", "), "prompts: these icons of the title's could not be made live");
-        }
-    }
-    live_classes(&mut abc, &live, title_named).ok_or(Refusal::Unreadable)?;
+    live_classes(&mut abc, &live).ok_or(Refusal::Unreadable)?;
     let abc = abc.do_abc().ok_or(Refusal::Unreadable)?;
-    let target = if symbols.is_empty() { &movie } else { renamed_movie.as_ref().unwrap_or(&movie) };
-    let combined = target.with_sprite_copies_and_symbols(&copies, &symbols, &abc).ok_or(Refusal::Unreadable)?;
-    LIVE_SYMBOLS.store(u32::try_from(symbols.len()).unwrap_or(u32::MAX), Ordering::Relaxed);
+    let combined = movie.with_sprite_copies(&copies, &abc).ok_or(Refusal::Unreadable)?;
     Ok((combined, exported))
 }
 
@@ -1299,13 +1269,13 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use larp_core::pad::{PadControl, VK_BACK, VK_RETURN, fallback_key};
-    use larp_formats::gfx::{Contour, Edge, Point};
+    use larp_formats::gfx::{self, Contour, Edge, Point};
 
     use super::fixtures::{
         DEFINE_SHAPE_3, PLACE_OBJECT_3, SHOW_FRAME, icon_movie, known_icons, mask, parts, picture,
         place, tag,
     };
-    use super::{Glyph, ICONS, Refusal, controls, icon_number, input_labels, key_caps, key_label, label};
+    use super::{Glyph, ICONS, Refusal, controls, draw_key_caps, icon_number, input_labels, key_caps, key_label, keys, label, playstation};
 
     #[test]
     fn gameplay_caps_follow_confirmed_bindings_and_leave_other_icons_alone() {
@@ -1362,40 +1332,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_source_cap_keeps_the_destination_button_instead_of_a_stale_key() {
-        use super::{KeyCapLayout, Style, add_gameplay_caps, alternate_platform, icon_class};
-
-        // Standard routes LS (Ctrl) to B and B (R) to X. Menus keep literal B.
-        let standard = KeyCapLayout::foot(|source| match source {
-            6 => 10, 10 => 5, 5 => 7, 7 => 6, other => other,
-        });
-        let keyboard = alternate_platform(Some(Style::KeyCaps));
-        let selected = |layout: KeyCapLayout, button: u8, available| {
-            let number = super::PAD_ICONS[usize::from(button)];
-            let mut names = super::LOOKS.map(|style| icon_class(alternate_platform(style), number)).to_vec();
-            add_gameplay_caps(&mut names, number, available, 0);
-            names[layout.marker(button)].clone()
-        };
-
-        // A masked LS sprite cannot be copied into the keyboard movie.
-        let icons = known_icons();
-        let mut parts = parts(&icons);
-        let ls = icons.iter().position(|&(number, _)| number == 16).unwrap();
-        parts.sprites[ls].1[2] = mask(3, 1602);
-        let own = parts.movie();
-        let bound = [(PadControl::LeftStick, vec![0x11]), (PadControl::B, vec![b'R'])];
-        let keys = super::draw_key_caps(&own, &square, &|c| super::labels_for(Some(&bound), c)).unwrap();
-        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
-        let (_, exported) = super::with_alternates(&keys, &looks, None).unwrap();
-        let available = exported[1].numbers;
-        assert_eq!(available & (1 << 16), 0);
-        assert_eq!(selected(standard, 5, available), icon_class(alternate_platform(None), 31));
-        assert_eq!(selected(standard, 7, available), icon_class(keyboard, 31));
-        assert_eq!(selected(standard, 5, u64::MAX), icon_class(keyboard, 16));
-        assert_eq!(selected(KeyCapLayout::default(), 5, available), icon_class(keyboard, 31));
-    }
-
-    #[test]
     fn npc_dialogue_icons_select_distinct_keyboard_labels() {
         use super::{KeyCapLayout, add_gameplay_caps, alternate_platform, cap_number, cap_probe, icon_class, labels_for};
         use PadControl as C;
@@ -1448,11 +1384,6 @@ mod tests {
         })
     }
 
-    /// [`key_caps`] with every control on a key that is spelled out.
-    fn text_caps(movie: &[u8], glyph: &dyn Fn(char) -> Option<Glyph>) -> Result<Vec<u8>, Refusal> {
-        super::draw_key_caps(movie, glyph, &|c| Some(vec!["Tab"; c.len()]))
-    }
-
     /// A square glyph for each character of `text`.
     fn squares(text: &str) -> HashMap<char, Glyph> {
         text.chars()
@@ -1468,40 +1399,21 @@ mod tests {
         bytes
     }
 
-    /// The tags of a fixture movie (all with long headers) after its
-    /// 13-byte header: code and body.
+    /// The tags of a movie after its 13-byte header: code and body.
     fn fixture_tags(movie: &[u8]) -> Vec<(u16, &[u8])> {
         let mut found = Vec::new();
         let mut at = 13;
         while at < movie.len() {
-            let code = u16::from_le_bytes([movie[at], movie[at + 1]]) >> 6;
-            let len = u32::from_le_bytes(movie[at + 2..at + 6].try_into().unwrap());
-            let end = at + 6 + usize::try_from(len).unwrap();
-            found.push((code, &movie[at + 6..end]));
+            let header = u16::from_le_bytes([movie[at], movie[at + 1]]);
+            let (start, len) = match header & 0x3F {
+                0x3F => (at + 6, u32::from_le_bytes(movie[at + 2..at + 6].try_into().unwrap())),
+                short => (at + 2, short.into()),
+            };
+            let end = start + usize::try_from(len).unwrap();
+            found.push((header >> 6, &movie[start..end]));
             at = end;
         }
         found
-    }
-
-    /// The body after its id of the shape `id` of `movie`, whose tags may
-    /// have short or long headers.
-    fn drawing(movie: &[u8], id: u16) -> Vec<u8> {
-        let mut at = 13;
-        while at + 2 <= movie.len() {
-            let header = u16::from_le_bytes([movie[at], movie[at + 1]]);
-            at += 2;
-            let mut len = usize::from(header & 0x3F);
-            if len == 0x3F {
-                len = u32::from_le_bytes(movie[at..at + 4].try_into().unwrap()) as usize;
-                at += 4;
-            }
-            let body = &movie[at..at + len];
-            if header >> 6 == DEFINE_SHAPE_3 && body.starts_with(&id.to_le_bytes()) {
-                return body[2..].to_vec();
-            }
-            at += len;
-        }
-        panic!("no shape {id}");
     }
 
     /// The body of each shape tag of a fixture movie, by the shape's id.
@@ -1521,6 +1433,12 @@ mod tests {
     const WHITE_FILL: [u8; 8] = [1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x10];
     const BLACK_FILL: [u8; 8] = [1, 0, 0, 0, 0, 0xFF, 0, 0x10];
 
+    /// Labels that no picture has: the A button's, and any other control's.
+    fn unpictured(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+        let name = |control: &PadControl| if *control == PadControl::A { "\u{D1}" } else { "\u{C5}" };
+        Some(controls.iter().map(name).collect())
+    }
+
     /// Checks that the shapes `redrawn` names were drawn anew and every
     /// other shape kept the fixtures' picture.
     fn redrawn_only(movie: &[u8], redrawn: impl Fn(u16) -> bool) {
@@ -1530,13 +1448,35 @@ mod tests {
     }
 
     #[test]
-    fn every_known_icon_becomes_a_white_cap_with_a_black_rim() {
+    fn every_known_icon_becomes_its_keys_picture() {
+        let icons = known_icons();
+        let fill_of = |[r, g, b, a]: [u8; 4]| [1, 0, r, g, b, a, 0, 0x10];
+
+        // No character is asked for: every key has a picture.
+        let redrawn = key_caps(&icon_movie(&icons), &|c| panic!("{c}")).unwrap();
+
+        let bodies: HashMap<u16, &[u8]> = shape_bodies(&redrawn).into_iter().collect();
+        for (number, shapes) in icons {
+            let pad = controls(number).unwrap();
+            let layers = keys::picture(pad, &input_labels(pad).unwrap()).unwrap();
+            assert!((2..=3).contains(&layers.len()), "{number}");
+            for (index, shape) in shapes.iter().enumerate() {
+                match layers.get(index) {
+                    Some((rgba, _)) => assert_eq!(fill(bodies[shape]), fill_of(*rgba), "{shape}"),
+                    None => assert_eq!(bodies[shape].len(), 13, "{shape}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_without_a_picture_becomes_a_white_cap_under_a_black_label() {
         let mut icons = known_icons();
         // An icon whose number is not a gamepad control keeps its picture.
         icons.push((3, vec![1, 2]));
         let original = icon_movie(&icons);
 
-        let redrawn = text_caps(&original, &square).unwrap();
+        let redrawn = draw_key_caps(&original, &square, &unpictured).unwrap();
 
         let bodies = shape_bodies(&redrawn);
         assert_eq!(bodies.len(), 3 * ICONS.len() + 2);
@@ -1548,8 +1488,8 @@ mod tests {
             .concat();
             match (id < 100, id % 100) {
                 (true, _) => assert_eq!(body, picture(id), "{id}"),
-                (false, 0) => assert_eq!(fill(body), BLACK_FILL, "{id}"),
-                (false, 1) => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                (false, 0) => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                (false, 1) => assert_eq!(fill(body), BLACK_FILL, "{id}"),
                 (false, _) => assert_eq!(body, empty, "{id}"),
             }
         }
@@ -1620,7 +1560,7 @@ mod tests {
     #[test]
     fn a_movie_where_no_icon_can_be_drawn_is_left_alone() {
         assert_eq!(
-            text_caps(&icon_movie(&known_icons()), &|_| None),
+            draw_key_caps(&icon_movie(&known_icons()), &|_| None, &unpictured),
             Err(Refusal::NothingDrawn)
         );
     }
@@ -1702,12 +1642,12 @@ mod tests {
                 .collect();
         }
 
-        let redrawn = text_caps(&parts.movie(), &square).unwrap();
+        let redrawn = draw_key_caps(&parts.movie(), &square, &unpictured).unwrap();
 
         for (id, body) in shape_bodies(&redrawn) {
             match id % 100 {
-                2 => assert_eq!(fill(body), BLACK_FILL, "{id}"),
-                1 => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                2 => assert_eq!(fill(body), WHITE_FILL, "{id}"),
+                1 => assert_eq!(fill(body), BLACK_FILL, "{id}"),
                 _ => assert_eq!(body.len(), 13, "{id}"),
             }
         }
@@ -1746,43 +1686,24 @@ mod tests {
 
     #[test]
     fn an_icon_whose_key_has_no_glyph_keeps_its_picture() {
-        use PadControl as C;
-        let no_t = |character: char| (character != 'T').then(|| square(character)).flatten();
-        // The direction pad's keys need a "T", the others do not.
-        let labels = |c: &[PadControl]| {
-            let pad = matches!(c[0], C::Up | C::Down | C::Left | C::Right);
-            Some(vec![if pad { "Tab" } else { "Esc" }; c.len()])
-        };
+        let not_as = |character: char| if character == '\u{D1}' { None } else { square(character) };
 
-        let redrawn = super::draw_key_caps(&icon_movie(&known_icons()), &no_t, &labels).unwrap();
+        let redrawn = draw_key_caps(&icon_movie(&known_icons()), &not_as, &unpictured).unwrap();
 
-        // Icons 4 to 11 are the direction pad's.
-        redrawn_only(&redrawn, |id| !(4..=11).contains(&(id / 100)));
-    }
-
-    #[test]
-    fn an_unclosed_glyph_preserves_its_whole_icon_only() {
-        let glyph = |ch| {
-            let mut glyph = square(ch)?;
-            let _ = glyph.contours[0].edges.pop();
-            Some(glyph)
-        };
-        let movie = icon_movie(&known_icons());
-        let drawn = super::draw_key_caps(&movie, &glyph, &|controls| {
-            Some(vec![if controls == [PadControl::A] { "Q" } else { "Space" }])
-        }).unwrap();
-        redrawn_only(&drawn, |id| id / 100 != 30);
+        // Icon 30 is the A button's.
+        redrawn_only(&redrawn, |id| id / 100 != 30);
     }
 
     #[test]
     fn the_enter_key_labels_the_a_button_and_backspace_the_b_button() {
-        // Both are pictures, so no font is needed for them.
-        let redrawn = key_caps(&icon_movie(&known_icons()), &|_| None).unwrap();
-
-        let bodies: HashMap<u16, &[u8]> = shape_bodies(&redrawn).into_iter().collect();
-        assert_ne!(bodies[&3001], picture(3001));
-        assert_ne!(bodies[&3101], picture(3101));
-        assert_ne!(bodies[&3001][2..], bodies[&3101][2..]);
+        let drawn = key_caps(&icon_movie(&known_icons()), &square).unwrap();
+        // The same as the key's picture drawn into the icon's shapes alone.
+        for (number, key) in [(30, "\u{21B5}"), (31, "\u{232B}")] {
+            let shapes = [0, 1, 2].map(|at| 100 * u16::try_from(number).unwrap() + at);
+            let layers = keys::picture(controls(number).unwrap(), &[key]).unwrap();
+            let wanted = gfx::Movie::parse(&drawn).unwrap().replace_shapes(&playstation::drawn_as(&layers, &shapes).unwrap());
+            assert_eq!(wanted.as_ref(), Some(&drawn), "{key}");
+        }
         assert_eq!(key_label(VK_RETURN), Some("\u{21B5}"));
         assert_eq!(key_label(VK_BACK), Some("\u{232B}"));
         assert_eq!(controls(30), Some(&[PadControl::A][..]));
@@ -1797,10 +1718,9 @@ mod tests {
             square(character)
         };
 
-        key_caps(&icon_movie(&known_icons()), &counting).unwrap();
+        draw_key_caps(&icon_movie(&known_icons()), &counting, &unpictured).unwrap();
 
-        // Arrows 4, letters 16, "Esc" and "Tab" 5 more, Enter and Backspace 2.
-        assert_eq!(asked.get(), 27);
+        assert_eq!(asked.get(), 2);
     }
 
     #[test]
@@ -1812,148 +1732,18 @@ mod tests {
         assert_eq!(key_label(b'Q'), Some("Q"));
         assert_eq!(key_label(0x70), Some("F1"));
         assert_eq!(key_label(0xFF), None);
-    }
-
-    #[test]
-    fn a_mouse_key_is_drawn_as_a_mouse_without_a_font() {
-        use super::{BLACK, draw_key_caps, labels_for};
-        use larp_formats::gfx::Movie;
-
-        let bound = [
-            (PadControl::RightTrigger, vec![0x01]),
-            (PadControl::LeftTrigger, vec![0x02]),
-            (PadControl::RightStick, vec![0x04]),
-            (PadControl::LeftShoulder, vec![0x05]),
-            (PadControl::RightShoulder, vec![0x06]),
-        ];
-        let redrawn = draw_key_caps(&icon_movie(&known_icons()), &|_| None, &|c| {
-            labels_for(Some(&bound), c)
-        })
-        .unwrap();
-
-        // Check the actual two-fill faces in the movie, including the wheel
-        // click (25), side buttons (34/36) and mouse motion (21 through 24).
-        let movie = Movie::parse(&redrawn).unwrap();
-        let spec = std::env::var("LARP_OVERLAY_THEME").unwrap_or_default();
-        let [r, g, b] = larp_overlay::Theme::prompt_accent(&spec).0;
-        for id in [3400, 3500, 3600, 3700, 2500, 2100, 2200, 2300, 2400] {
-            assert_eq!(movie.shape_look(id).unwrap().rgba, Some(BLACK), "{id}");
-            let face = drawing(&redrawn, id + 1);
-            let styles = (5 + 4 * usize::from(face[0] >> 3)).div_ceil(8);
-            assert_eq!(
-                &face[styles..styles + 13],
-                &[2, 0, 255, 255, 255, 255, 0, r, g, b, 255, 0, 0x20],
-                "{id}"
-            );
-        }
-        assert_eq!(movie.shape_look(2601).unwrap().rgba, Some(super::WHITE));
-        for label in [
-            "LMB", "RMB", "MMB", "M4", "M5", "Space", "Mouse",
-            "M\u{2191}", "M\u{2193}", "M\u{2190}", "M\u{2192}",
-        ] {
-            let picture = super::picture::picture(label).unwrap();
-            assert!(larp_formats::gfx::shape(1, BLACK, &picture.back).is_some(), "{label}");
-            let fills: Vec<_> = picture.front.iter().map(|(c, p)| (*c, p.as_slice())).collect();
-            assert!(larp_formats::gfx::shape_fills(1, &fills).is_some(), "{label}");
-        }
-        assert_eq!(key_label(0x05), Some("M4"));
-        assert_eq!(key_label(0x06), Some("M5"));
-        assert_ne!(drawing(&redrawn, 3401), drawing(&redrawn, 3601));
-        // Explicit directional bindings still take priority over mouse motion.
-        let mapped = [(PadControl::RightStickUp, vec![0x05])];
-        assert_eq!(labels_for(Some(&mapped), &[PadControl::RightStickUp]), Some(vec!["M4"]));
-    }
-
-    #[test]
-    fn mouse_fronts_survive_sprite_copy_with_all_fills() {
-        use super::{Style, alternate_platform, draw_key_caps, icon_class, labels_for, still_shapes, with_alternates};
-        use larp_formats::gfx::Movie;
-
-        let own = super::playstation::tests::title_like();
-        let bound = [(PadControl::A, vec![1]), (PadControl::B, vec![2]), (PadControl::X, vec![4])];
-        let keys = draw_key_caps(&own, &|_| None, &|c| labels_for(Some(&bound), c)).unwrap();
-        let style = Some(Style::KeyCaps);
-        let (combined, _) = with_alternates(&own, &[(None, &own), (style, &keys)], None).unwrap();
-        let movie = Movie::parse(&combined).unwrap();
-        let classes = movie.classes().unwrap();
-        let sprites = movie.sprites().unwrap();
-        let fronts = [30u16, 31, 32].map(|number| {
-            let class = icon_class(alternate_platform(style), u32::from(number));
-            let &(id, _) = classes.iter().find(|(_, name)| *name == class.as_slice()).unwrap();
-            let sprite = sprites.iter().find(|s| s.id == id).unwrap();
-            let front = still_shapes(sprite).unwrap()[1];
-            let original = number * 100 + 1;
-            assert_ne!(front, original);
-            let copied = drawing(&combined, front);
-            assert_eq!(copied, drawing(&keys, original));
-            assert_ne!(copied, drawing(&own, original));
-            copied
-        });
-        assert_ne!(fronts[0], fronts[1]);
-        assert_ne!(fronts[0], fronts[2]);
-        assert_ne!(fronts[1], fronts[2]);
-    }
-
-    #[test]
-    fn shift_and_direction_keys_are_drawn_as_pictures() {
-        use super::picture::{cluster, picture};
-        use PadControl as C;
-        for label in ["Shift", "LShift", "RShift", "\u{2191}", "\u{2193}", "\u{2190}", "\u{2192}"] {
-            assert!(picture(label).is_some(), "{label}");
-        }
-        assert_eq!(key_label(0x10), Some("Shift"));
-        assert_eq!(key_label(0xA0), Some("LShift"));
-        assert_eq!(key_label(0xA1), Some("RShift"), "no L on the right key");
-
-        // Face, hollow arrow and its island, then L or R (with a counter).
-        let parts = [0x10, 0xA0, 0xA1]
-            .map(|vk| picture(key_label(vk).unwrap()).unwrap().front[0].1.len());
-        assert_eq!(parts, [3, 4, 5]);
-
-        let glyphs = squares("WASD");
-        let stick = [C::LeftStickUp, C::LeftStickLeft, C::LeftStickDown, C::LeftStickRight];
-        let mut drawn = vec![
-            cluster(&stick, &["W", "A", "S", "D"], &glyphs).unwrap(),
-            cluster(&[C::Up, C::Down], &["\u{2191}", "\u{2193}"], &glyphs).unwrap(),
-        ];
-        assert_eq!(drawn[0].front.len(), 1, "all four keys are white");
-        assert_eq!(drawn[1].front.len(), 2, "left and right are grey");
-        drawn.extend(["Shift", "LShift", "RShift", "\u{21B5}", "\u{232B}", "\u{2191}"].map(|l| picture(l).unwrap()));
-        for picture in drawn {
-            assert!(larp_formats::gfx::shape(1, [0; 4], &picture.back).is_some());
-            let fills: Vec<_> = picture.front.iter().map(|(c, p)| (*c, p.as_slice())).collect();
-            assert!(larp_formats::gfx::shape_fills(1, &fills).is_some());
-        }
-        assert!(cluster(&stick, &["W", "A", "S", "D"], &HashMap::new()).is_none(), "no font");
-        assert!(cluster(&[C::A, C::B], &["W", "A"], &glyphs).is_none(), "no directions");
-    }
-
-    #[test]
-    fn remapped_arrow_tips_follow_the_keys_in_their_action_slots() {
-        use super::picture::cluster;
-        use PadControl as C;
-        let glyphs = squares("W");
-        let pad = [C::Up, C::Left, C::Down, C::Right];
-        let pair = [C::Up, C::Down];
-        let [left, up, right, down] = [0x25, 0x26, 0x27, 0x28].map(|vk| key_label(vk).unwrap());
-        let tips = |controls: &[C], keys: &[&str]| {
-            let group = cluster(controls, keys, &glyphs).unwrap();
-            group.front[0].1.iter().skip(1).step_by(2)
-                .map(|sign| [sign.start.x, sign.start.y]).collect::<Vec<_>>()
-        };
-        assert_eq!(tips(&pair, &[left, right]), [[565, 420], [715, 840]]);
-        assert_eq!(tips(&pair, &["W", left])[1], [565, 840]);
-        assert_eq!(
-            tips(&pad, &[right, down, left, up]),
-            [[715, 420], [220, 915], [565, 840], [1060, 765]]
-        );
+        // The wheel, each Shift, and the signs as a US keyboard prints them.
+        assert_eq!([0x0E, 0x0F, 0xA0, 0xA1].map(key_label), [Some("Wheel\u{2191}"), Some("Wheel\u{2193}"), Some("LShift"), Some("RShift")]);
+        let signs: String = (0xBA..=0xDE).filter_map(key_label).collect();
+        assert_eq!(signs, ";=,-./`[\\]'");
+        assert_eq!(super::sign('\u{F1}'), None);
     }
 
     #[test]
     fn bound_keys_name_each_control_by_its_first_key_with_a_label() {
         use super::labels_for;
         let bound = vec![
-            (PadControl::A, vec![0x0E, 0x10, 0x0D]),
+            (PadControl::A, vec![0xFF, 0x10, 0x0D]),
             (PadControl::RightTrigger, vec![0x01]),
             (PadControl::X, vec![0x20]),
             (PadControl::Y, vec![b'5']),
@@ -2072,16 +1862,17 @@ mod tests {
         ];
         let keys = draw_key_caps(&own, &square, &|c| labels_for(Some(&normal), c)).unwrap();
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
-        let draw = |literal_key, glyph: &dyn Fn(char) -> Option<Glyph>| {
-            let bindings = [
-                (PadControl::A, vec![0x20]),
-                (PadControl::X, vec![b'X']),
-                (LITERAL_A_SLOT, vec![literal_key]),
-            ];
-            let driving = draw_key_caps(&own, glyph, &|c| labels_for(Some(&bindings), c)).unwrap();
+        let bindings = [
+            (PadControl::A, vec![0x20]),
+            (PadControl::X, vec![b'X']),
+            (LITERAL_A_SLOT, vec![VK_RETURN]),
+        ];
+        let draw = |bindings: &[(PadControl, Vec<u8>)]| {
+            let driving = draw_key_caps(&own, &square, &|c| labels_for(Some(bindings), c)).unwrap();
             super::with_alternates(&keys, &looks, Some(&driving)).unwrap().0
         };
-        let combined = draw(VK_RETURN, &square);
+        let combined = draw(&bindings);
+        let bodies: HashMap<u16, &[u8]> = shape_bodies(&combined).into_iter().collect();
         let movie = Movie::parse(&combined).unwrap();
         let classes = movie.classes().unwrap();
         let sprites = movie.sprites().unwrap();
@@ -2097,7 +1888,8 @@ mod tests {
             let &(id, _) = classes.iter().find(|(_, class)| *class == name.as_slice()).unwrap();
             let sprite = sprites.iter().find(|s| s.id == id).unwrap();
             let front = super::still_shapes(sprite).unwrap()[1];
-            (name.clone(), drawing(&combined, front))
+            // The face with its lettering, without the shape's id.
+            (name.clone(), &bodies[&front][2..])
         };
         let moved = KeyCapLayout::driving_with_literals(
             |from| Some(if from == 6 { 7 } else { from }), &[6, 7],
@@ -2124,35 +1916,9 @@ mod tests {
         assert_eq!(selected(moved, 33), selected(normal, 33));
         assert_ne!(enter, selected(normal, 30).1);
         assert_ne!(enter, selected(moved, 32).1);
-        let reference = draw_key_caps(&own, &|_| None, &|_| {
-            Some(vec![key_label(VK_RETURN).unwrap()])
-        }).unwrap();
-        assert_eq!(enter, drawing(&reference, 3301));
-        let missing = draw(b'Q', &|ch| if ch == 'Q' { None } else { square(ch) });
+        let missing = draw(&bindings[..2]);
         let missing = Movie::parse(&missing).unwrap();
         assert!(!missing.classes().unwrap().iter().any(|(_, name)| *name == literal.as_slice()));
-    }
-
-    /// Runs the calling test in a process of its own with
-    /// `LARP_PROMPTS_LIVE_SYMBOLS` as given, which is read from the
-    /// environment. True in that process: the test goes on there.
-    fn with_live_symbols(value: Option<&str>) -> bool {
-        const CHILD: &str = "LARP_TEST_PROMPTS_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            return true;
-        }
-        let current = std::thread::current();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        child.args(["--exact", current.name().unwrap(), "--nocapture"])
-            .env(CHILD, "1")
-            .env_remove("LARP_PROMPTS_LIVE_SYMBOLS");
-        if let Some(value) = value {
-            child.env("LARP_PROMPTS_LIVE_SYMBOLS", value);
-        }
-        let output = child.output().unwrap();
-        let said = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success() && said.contains("1 passed;"), "{said}{}", String::from_utf8_lossy(&output.stderr));
-        false
     }
 
     #[test]
@@ -2162,9 +1928,6 @@ mod tests {
         use super::playstation::tests::title_like;
         use super::{ICON_CLASS, Style, alternate_platform, with_alternates};
 
-        if !with_live_symbols(Some("1")) {
-            return;
-        }
         let own = title_like();
         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
@@ -2196,48 +1959,12 @@ mod tests {
                 }
             }
         }
-        // The title's own icon classes are live icons now, on sprites of
-        // their own that place nothing; its sprites keep their look under
-        // the names before. Every other class is kept.
+        // The title's own classes are kept, showing the base look.
         let base = Movie::parse(&keys).unwrap();
-        let mut live = 0;
         for (id, class) in base.classes().unwrap() {
-            if classes.contains(&(id, class)) {
-                assert!(!class.starts_with(ICON_CLASS) || exported.iter().all(|look| {
-                    super::icon_number(class).is_none_or(|n| look.numbers & (1 << n) == 0)
-                }), "{class:?}");
-                continue;
-            }
-            let number = super::icon_number(class).unwrap();
-            assert!(classes.contains(&(id, super::before_class(number).as_slice())));
-            let (now, _) = classes.iter().find(|(_, name)| *name == class).unwrap();
-            assert_ne!(*now, id);
-            assert!(sprites.iter().find(|s| s.id == *now).unwrap().placements.is_empty());
-            live += 1;
-        }
-        assert!(live >= 20, "{live}");
-        assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(), [None, Some(Style::KeyCaps)]);
-    }
-
-    #[test]
-    fn the_title_keeps_its_own_classes_unless_live_symbols_are_asked_for() {
-        use larp_formats::gfx::Movie;
-
-        use super::playstation::tests::title_like;
-        use super::{Style, with_alternates};
-
-        let own = title_like();
-        let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
-        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
-        if !with_live_symbols(None) {
-            return;
-        }
-        let (combined, _) = with_alternates(&keys, &looks, None).unwrap();
-        let classes = Movie::parse(&combined).unwrap().classes().unwrap();
-        for (id, class) in Movie::parse(&keys).unwrap().classes().unwrap() {
             assert!(classes.contains(&(id, class)));
         }
-        assert_eq!(super::live_symbol_count(), 0);
+        assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(), [None, Some(Style::KeyCaps)]);
     }
 
 }

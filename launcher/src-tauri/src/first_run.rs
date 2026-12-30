@@ -10,7 +10,10 @@ use crate::config;
 use crate::{Reply, reply};
 use quick_xml::{Reader, events::Event};
 
-#[path = "../../../crates/larp-game/src/manifest.rs"]
+// The game-manifest reader used to live in the engine crate and was shared by
+// `#[path]`. The Tequila engine no longer carries that file, so the launcher
+// keeps its own copy (identical to VEX 4ecc26c) beside this module.
+#[path = "manifest.rs"]
 mod manifest;
 
 // Called under the settings lock before Config::load can migrate a saved config.

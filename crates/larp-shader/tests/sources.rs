@@ -9,9 +9,22 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// First line of a data-entries file: its hash keys its own programs, not
-/// the translator's.
+/// First line (or second line right after a license attribution header) of a
+/// data-entries file: its hash keys its own programs, not the translator's.
 const DATA_ENTRIES: &str = "// The entries of ";
+const ONE_ENTRY: &str = "// One entry of ";
+
+fn is_data_entries(text: &str) -> bool {
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or("");
+    if first.starts_with(DATA_ENTRIES) || first.starts_with(ONE_ENTRY) {
+        return true;
+    }
+    first.starts_with("// Adapted from ")
+        && lines
+            .next()
+            .is_some_and(|l| l.starts_with(DATA_ENTRIES) || l.starts_with(ONE_ENTRY))
+}
 
 /// Whether `name` (relative to `src`, `/`-separated) is a module its parent
 /// declares only for tests: `#[cfg(test)]` on the line before `mod <stem>;`.
@@ -73,13 +86,9 @@ fn sources_holds_every_source_but_the_data_entries_once() {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        // (Keyed by a tag of their own: `translation_format::stock_source`.)
-        if name.ends_with("/rr_raw.rs") {
-            continue;
-        }
         let text = std::fs::read_to_string(&path).unwrap();
         let in_sources = listed.contains(text.as_str());
-        if text.starts_with(DATA_ENTRIES) {
+        if is_data_entries(&text) {
             assert!(
                 !in_sources,
                 "{name}: data entries are not the translator's sources"
@@ -126,5 +135,19 @@ fn only_modules_declared_for_tests_are_left_out() {
             !sources.iter().any(|s| *s == tests),
             "{exempt} must not be in the translator's key"
         );
+    }
+}
+
+/// The in-tree source manifest (table of source texts keying the translator)
+/// holds complete non-empty UTF-8 source files with no duplicate entries.
+#[test]
+fn manifest_in_tree_parses() {
+    let sources = larp_shader::sources();
+    assert!(!sources.is_empty(), "translator source manifest must not be empty");
+    let mut seen = HashSet::with_capacity(sources.len());
+    for source in sources {
+        assert!(!source.is_empty() && !source.contains('\0'), "manifest entry must be non-empty source text");
+        assert!(source.contains('\n'), "manifest entry should hold a complete source file");
+        assert!(seen.insert(*source), "manifest must not list the same source file twice");
     }
 }

@@ -2,6 +2,7 @@ aim_vignette
 alpha_transmission
 anisotropic_filtering
 async_compute_enabled
+beer_rr
 bvh_quality
 color_filter
 crowd_density
@@ -16,6 +17,7 @@ directional_screen_space_shadow_quality
 directional_shadow_quality
 display_mode
 draw_scale
+exposure
 first_person
 first_person_fov
 first_person_key
@@ -64,7 +66,12 @@ neural_rendering_scale
 neural_rendering_skin_detail
 neural_rendering_strength
 neural_rendering_style
+nr_intensity
+nr_skin
+nr_structure
+nr_tone
 panel_key
+panel_opacity
 panel_scale
 particle_quality
 ped_max_texture_quality
@@ -79,6 +86,8 @@ reflection_quality
 reflex
 right_stick_curve
 right_stick_sensitivity
+rr_mode
+rr_preset
 rt_directional_shadows
 rt_dynamic_shadows
 rt_local_shadows
@@ -141,3 +150,4 @@ water_surface_wave_sim_quality
 water_tessellation_quality
 weapon_max_texture_quality
 world_height_shadow_quality
+yellow_filter

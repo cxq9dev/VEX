@@ -14,6 +14,7 @@ function actionbar(): string {
   return `<footer class="actionbar">
     ${updateMenu()}
     <button type="button" class="foot-status" id="foot-status" data-action="rail-status" title="${tx('Show details')}" hidden>
+      <span class="dot" id="foot-status-dot" hidden></span>
       <strong id="rail-status-text"></strong>
       <span id="rail-status-detail"></span>
     </button>
@@ -81,6 +82,12 @@ function updateTopbarLiveChip(): void {
   const status = el('foot-status')
   if (!status) return
   const [title, detail] = statusText()
+  const live = !!activityText()
+  const dot = el('foot-status-dot')
+  if (dot) {
+    dot.hidden = !live
+    dot.classList.toggle('live', live)
+  }
   status.hidden = false
   status.title = detail || title
   el('rail-status-text')!.textContent = title

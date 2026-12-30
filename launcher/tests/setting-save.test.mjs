@@ -579,7 +579,7 @@ test('Frame Warp is an NVIDIA switch that can always be turned off', () => {
 
 test('the FPS cap control offers exactly the runtime frame_rate choices, 120 included', async () => {
   const { readFileSync } = await import('node:fs')
-  const rust = readFileSync(new URL('../../crates/larp-game/src/settings.rs', import.meta.url), 'utf8')
+  const rust = readFileSync(new URL('../src-tauri/src/title.rs', import.meta.url), 'utf8')
   const block = rust.slice(rust.indexOf('key: "frame_rate"'))
   const choices = [...block.slice(0, block.indexOf('when:')).matchAll(/c\("(\d+)", \d+\.0\)/g)].map(match => match[1])
   assert.deepEqual(choices, ['20', '30', '40', '60', '120'])

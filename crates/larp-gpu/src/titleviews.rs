@@ -5,7 +5,7 @@
 //! addresses show the same bytes ([`aliases_of_block`], [`aliases_of_range`],
 //! for the write guards).
 //!
-//! Adapted from Mae McConigly and vanya890, other build/larp#1260 (d1393cc2).
+//! Adapted from Mae McConigly and vanya890, larpcity/larp#1260 (d1393cc2).
 
 use std::collections::BTreeMap;
 use std::sync::RwLock;

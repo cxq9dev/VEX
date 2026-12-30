@@ -255,8 +255,6 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         &[
             "prepare-shaders",
             "@/game $ 雪",
-            "--console",
-            "series-x",
             "--prepare-mode",
             "balanced",
         ],
@@ -318,8 +316,6 @@ fn prepare_and_legacy_translate_argv_and_environment() {
             &[
                 "prepare-shaders",
                 "@/game $ 雪",
-                "--console",
-                "series-s",
                 "--pipelines",
             ][..],
             basic(),
@@ -327,7 +323,7 @@ fn prepare_and_legacy_translate_argv_and_environment() {
         (
             "fast",
             false,
-            &["prepare-shaders", "@/game $ 雪", "--console", "series-s"],
+            &["prepare-shaders", "@/game $ 雪"],
             basic(),
         ),
         (
@@ -336,8 +332,6 @@ fn prepare_and_legacy_translate_argv_and_environment() {
             &[
                 "prepare-shaders",
                 "@/game $ 雪",
-                "--console",
-                "series-s",
                 "--prepare-mode",
                 "balanced",
             ],
@@ -369,8 +363,6 @@ fn prepare_and_legacy_translate_argv_and_environment() {
         &[
             "prepare-shaders",
             "@/game $ 雪",
-            "--console",
-            "series-s",
             "--prepare-mode",
             "balanced",
         ],
@@ -543,7 +535,8 @@ const MANAGED: &str = "
     KEPT_MIPS_MB DSTORAGE_CACHE_GB DISPLAY RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE FRAME_RATE FRAME_PACING UPSCALER
     UPSCALER_SCALE SHARPENING SHARPENER RR RR_RAW FRAME_GENERATION FRAME_GENERATOR REFLEX
     FRAME_WARP_MAX_DEG TEXTURE_DETAIL DEPTH_OF_FIELD FIRST_PERSON VIGNETTE AIM_VIGNETTE DARK_EDGES
-    HEAT_HAZE DRAW_SCALE CROWD_DENSITY TRAFFIC_DENSITY PANEL_SCALE PANEL_KEY COLOR_FILTER";
+    HEAT_HAZE DRAW_SCALE CROWD_DENSITY TRAFFIC_DENSITY PANEL_SCALE PANEL_KEY COLOR_FILTER
+    RR_RAW_TITLE PANEL_OPACITY DLSS_RR_SCALE DLSS_RR_PRESET YELLOW_FILTER";
 
 #[test]
 fn every_action_removes_stale_managed_values_and_inherits_user_overrides() {

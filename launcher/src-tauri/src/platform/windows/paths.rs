@@ -41,18 +41,8 @@ pub fn initial(base: &Path) -> Config {
         .into_iter()
         .flatten()
         .filter(|dir| !dir.as_os_str().is_empty())
-        .flat_map(|dir| {
-            [
-                // Tequila is the engine VEX now runs; it wins over any legacy
-                // Vodka `vex.exe`/`larp.exe` left beside the launcher.
-                dir.join("tequila.exe"),
-                dir.join("bin").join("tequila.exe"),
-                dir.join("vex.exe"),
-                dir.join("bin").join("vex.exe"),
-                dir.join("larp.exe"),
-                dir.join("bin").join("larp.exe"),
-            ]
-        })
+        .flat_map(engine_candidates)
+        .filter(|file| !is_launcher_itself(file, launcher.as_deref()))
         .find(|file| file.is_file())
         .unwrap_or_default();
     let bindings = from_env("LARP_MNK_BINDINGS").unwrap_or_else(|| {
@@ -84,6 +74,45 @@ pub fn initial(base: &Path) -> Config {
         ..Config::default()
     }
 }
+/// Engine search order for one install directory. `bin\vex.exe` comes first:
+/// the packaged launcher is `VEX.exe` at the install root and NTFS is
+/// case-insensitive, so a root-level `vex.exe` candidate would resolve to the
+/// launcher itself. Legacy `tequila.exe`/`larp.exe` names stay as fallbacks.
+pub(crate) fn engine_candidates(dir: &Path) -> [PathBuf; 7] {
+    [
+        dir.join("bin").join("vex.exe"),
+        dir.join("engine").join("vex.exe"),
+        dir.join("vex.exe"),
+        dir.join("bin").join("tequila.exe"),
+        dir.join("tequila.exe"),
+        dir.join("bin").join("larp.exe"),
+        dir.join("larp.exe"),
+    ]
+}
+
+/// True when `candidate` is the launcher's own file. On Windows NTFS
+/// `VEX.exe` and `vex.exe` in the same folder are the same file, so the
+/// engine search must never return the launcher as the engine.
+fn is_launcher_itself(candidate: &Path, launcher: Option<&Path>) -> bool {
+    let Some(launcher) = launcher else {
+        return false;
+    };
+    let same_dir = candidate.parent() == launcher.parent();
+    let same_name = candidate
+        .file_name()
+        .zip(launcher.file_name())
+        .is_some_and(|(a, b)| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()));
+    if same_dir && same_name {
+        return true;
+    }
+    // Canonical comparison catches renames/hardlinks; fall back to the raw
+    // paths when canonicalization fails (the file may not exist yet).
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canon(candidate)
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&canon(launcher).to_string_lossy())
+}
+
 /// `<dir>/<name>` when `dir` is absolute and already holds that folder:
 /// the `data` and `cache` folders of a packaged or portable install.
 pub(crate) fn existing_subdir(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -162,3 +191,44 @@ pub(crate) fn shader_dir(root: &Path) -> Option<PathBuf> {
 pub(crate) use crate::config::validate_path as check_path;
 
 pub(crate) use crate::config::migrate_core_exe as migrate_core;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_candidates_put_bin_vex_exe_first() {
+        let dir = Path::new(r"C:\install");
+        let candidates = engine_candidates(dir);
+        assert_eq!(candidates[0], dir.join("bin").join("vex.exe"));
+        assert_eq!(candidates[1], dir.join("engine").join("vex.exe"));
+        assert_eq!(candidates[2], dir.join("vex.exe"));
+    }
+
+    #[test]
+    fn launcher_itself_is_never_chosen_as_engine() {
+        // NTFS is case-insensitive: the root `VEX.exe` launcher and a
+        // `vex.exe` candidate in the same folder are the same file.
+        let launcher = Path::new(r"C:\Users\dev\Desktop\VEX\VEX.exe");
+        let root_candidate = Path::new(r"C:\Users\dev\Desktop\VEX\vex.exe");
+        assert!(is_launcher_itself(root_candidate, Some(launcher)));
+        // The engine in `bin\` is a different file and stays eligible.
+        let bin_candidate = Path::new(r"C:\Users\dev\Desktop\VEX\bin\vex.exe");
+        assert!(!is_launcher_itself(bin_candidate, Some(launcher)));
+        // Without a launcher path nothing is excluded.
+        assert!(!is_launcher_itself(root_candidate, None));
+    }
+
+    #[test]
+    fn search_skips_launcher_and_prefers_bin_engine() {
+        // Mirrors `initial()`: candidates are filtered before `is_file()`.
+        let launcher = Some(Path::new(r"C:\install\VEX.exe"));
+        let eligible: Vec<PathBuf> = engine_candidates(Path::new(r"C:\install"))
+            .into_iter()
+            .filter(|file| !is_launcher_itself(file, launcher))
+            .collect();
+        assert_eq!(eligible[0], Path::new(r"C:\install\bin\vex.exe").to_path_buf());
+        assert!(!eligible.iter().any(|p| p == Path::new(r"C:\install\vex.exe")));
+        assert!(eligible.iter().any(|p| p == Path::new(r"C:\install\bin\vex.exe")));
+    }
+}

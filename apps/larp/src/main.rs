@@ -233,9 +233,9 @@ static BUILD_ID: &str = concat!("TEQUILA-BUILD-ID:", env!("TEQUILA_BUILD_ID"), "
 
 #[derive(Parser)]
 #[command(
-    name = "tequila",
+    name = "vex",
     version,
-    about = "Tequila — High-performance Windows D3D12 compatibility layer (built on VODKA / larp)"
+    about = "VEX — High-performance Windows D3D12 compatibility layer (built on VODKA / larp)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -633,9 +633,9 @@ mod tests {
             let cli = Cli::try_parse_from(["vodka", name]).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(matches!(cli.command, Command::Nvprofile { dxcache_dir: None }), "{name}");
             let dir = r"C:\Users\User A\AppData\Local\larp\dxcache";
-            let cli = Cli::try_parse_from(["tequila", name, "--dxcache-dir", dir]).unwrap();
+            let cli = Cli::try_parse_from(["vex", name, "--dxcache-dir", dir]).unwrap();
             assert!(matches!(cli.command, Command::Nvprofile { dxcache_dir: Some(path) } if path == PathBuf::from(dir)));
-            assert!(Cli::try_parse_from(["tequila", name, "--dxcache-dir"]).is_err());
+            assert!(Cli::try_parse_from(["vex", name, "--dxcache-dir"]).is_err());
             let help = Cli::try_parse_from(["vodka", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
         }
@@ -653,11 +653,11 @@ mod tests {
 
     #[test]
     fn prepare_shaders_accepts_native_flag() {
-        let cli = Cli::try_parse_from(["tequila", "prepare-shaders", "C:/game", "--native"]).unwrap();
+        let cli = Cli::try_parse_from(["vex", "prepare-shaders", "C:/game", "--native"]).unwrap();
         assert!(matches!(cli.command, Command::PrepareShaders { native: true, .. }));
-        assert!(Cli::try_parse_from(["tequila", "prepare-shaders", "--native", "--pipelines"]).is_err());
-        assert!(Cli::try_parse_from(["tequila", "prepare-shaders", "--native", "--prepare-mode", "balanced"]).is_err());
-        let classic = Cli::try_parse_from(["tequila", "prepare-shaders"]).unwrap();
+        assert!(Cli::try_parse_from(["vex", "prepare-shaders", "--native", "--pipelines"]).is_err());
+        assert!(Cli::try_parse_from(["vex", "prepare-shaders", "--native", "--prepare-mode", "balanced"]).is_err());
+        let classic = Cli::try_parse_from(["vex", "prepare-shaders"]).unwrap();
         assert!(matches!(classic.command, Command::PrepareShaders { native: false, .. }));
     }
 }

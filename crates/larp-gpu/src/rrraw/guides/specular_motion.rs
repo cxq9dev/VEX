@@ -306,19 +306,17 @@ float neighbourhood_distance(uint2 texel, uint2 local, float hardware_depth, flo
             uint lx = uint(int(local.x) + dx);
             uint ly = uint(int(local.y) + dy);
             float d = sm_d[ly * 12u + lx];
-            if (!(d > 0.05)) {
-                continue;
-            }
-            float zq = sm_z[ly * 12u + lx];
-            float3 nq = sm_n[ly * 12u + lx];
-            if (!finite(zq) || abs(zq - z) > depth_tol || dot(n, nq) < 0.9 * sqrt(nn * dot(nq, nq))) {
-                continue;
-            }
-            if (d >= 65504.0) {
-                ++far;
-            } else {
-                sum += d;
-                ++count;
+            if (d > 0.05) {
+                float zq = sm_z[ly * 12u + lx];
+                float3 nq = sm_n[ly * 12u + lx];
+                if (finite(zq) && abs(zq - z) <= depth_tol && dot(n, nq) >= 0.9 * sqrt(nn * dot(nq, nq))) {
+                    if (d >= 65504.0) {
+                        ++far;
+                    } else {
+                        sum += d;
+                        ++count;
+                    }
+                }
             }
         }
     }
@@ -360,46 +358,40 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
     }
     GroupMemoryBarrierWithGroupSync();
 
-    if (tile_has_specular == 0u) {
-        if (in_bounds) {
-            motion_out[id.xy] = surface_mv;
-        }
-        return;
-    }
-
-    int2 tile_base = int2(gid.xy) * 8 - 2;
-    for (uint idx = flat; idx < 144u; idx += 64u) {
-        uint ty = idx / 12u;
-        uint tx = idx - ty * 12u;
-        int2 at = tile_base + int2(tx, ty);
-        if (at.x >= 0 && at.y >= 0 && at.x < int(size.x) && at.y < int(size.y)) {
-            float d = hit_distance_in.Load(int3(at, 0));
-            sm_d[ty * 12u + tx] = d;
-            if (d > 0.05) {
-                sm_z[ty * 12u + tx] = depth_scale / (depth_in.Load(int3(at, 0)) + depth_bias);
-                sm_n[ty * 12u + tx] = normal_in.Load(int3(at, 0)).xyz;
+    if (tile_has_specular != 0u) {
+        int2 tile_base = int2(gid.xy) * 8 - 2;
+        for (uint idx = flat; idx < 144u; idx += 64u) {
+            uint ty = idx / 12u;
+            uint tx = idx - ty * 12u;
+            int2 at = tile_base + int2(tx, ty);
+            if (at.x >= 0 && at.y >= 0 && at.x < int(size.x) && at.y < int(size.y)) {
+                float d = hit_distance_in.Load(int3(at, 0));
+                sm_d[ty * 12u + tx] = d;
+                if (d > 0.05) {
+                    sm_z[ty * 12u + tx] = depth_scale / (depth_in.Load(int3(at, 0)) + depth_bias);
+                    sm_n[ty * 12u + tx] = normal_in.Load(int3(at, 0)).xyz;
+                } else {
+                    sm_z[ty * 12u + tx] = 0.0;
+                    sm_n[ty * 12u + tx] = 0.0;
+                }
             } else {
+                sm_d[ty * 12u + tx] = 0.0;
                 sm_z[ty * 12u + tx] = 0.0;
                 sm_n[ty * 12u + tx] = 0.0;
             }
-        } else {
-            sm_d[ty * 12u + tx] = 0.0;
-            sm_z[ty * 12u + tx] = 0.0;
-            sm_n[ty * 12u + tx] = 0.0;
         }
     }
     GroupMemoryBarrierWithGroupSync();
 
-    if (!in_bounds) {
-        return;
+    if (in_bounds) {
+        if (tile_has_specular != 0u && surface < 1.0) {
+            float distance = sm_d[(gtid.y + 2u) * 12u + (gtid.x + 2u)];
+            distance = neighbourhood_distance(id.xy, gtid.xy + uint2(2, 2), depth, normal.xyz, distance);
+            motion_out[id.xy] = lerp(virtual_motion(id.xy, depth, distance, surface_mv), surface_mv, surface);
+        } else {
+            motion_out[id.xy] = surface_mv;
+        }
     }
-    if (!(surface < 1.0)) {
-        motion_out[id.xy] = surface_mv;
-        return;
-    }
-    float distance = sm_d[(gtid.y + 2u) * 12u + (gtid.x + 2u)];
-    distance = neighbourhood_distance(id.xy, gtid.xy + uint2(2, 2), depth, normal.xyz, distance);
-    motion_out[id.xy] = lerp(virtual_motion(id.xy, depth, distance, surface_mv), surface_mv, surface);
 }
 "#;
 

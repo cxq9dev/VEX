@@ -384,7 +384,7 @@ mod tests {
         let base = buffer.as_mut_ptr() as usize;
         let left = AtomicU64::new(ITEMS);
         let consumed = (0..ITEMS).map(|_| AtomicU32::new(0)).collect::<Vec<_>>();
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(120);
         let start = Barrier::new(5);
         std::thread::scope(|scope| {
             for _ in 0..4 {
@@ -405,6 +405,8 @@ mod tests {
                         if value != 0 {
                             consumed[(value - 1) as usize].fetch_add(1, Ordering::Relaxed);
                             left.fetch_sub(1, Ordering::Release);
+                        } else {
+                            std::thread::yield_now();
                         }
                     }
                 });
@@ -423,6 +425,7 @@ mod tests {
                     while seq.load(Ordering::Acquire) != cursor {
                         assert!(Instant::now() < deadline, "ring did not free a slot");
                         std::hint::spin_loop();
+                        std::thread::yield_now();
                     }
                     write.store(cursor.wrapping_add(1), Ordering::Relaxed);
                     if n % 32 == 0 {

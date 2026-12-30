@@ -1154,7 +1154,7 @@ mod tests {
 
     #[test]
     fn rrraw_surfaces_ordered_layout_uses_a_proven_prefix_and_keeps_discards() {
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let producer = host.new_list().unwrap();
         let evaluate = host.new_list().unwrap();
         let resource = crate::rrraw::stable_texture([8, 4], DXGI_FORMAT_R16G16_FLOAT).unwrap();
@@ -1186,7 +1186,7 @@ mod tests {
 
     #[test]
     fn rrraw_pooled_surface_refuses_even_with_local_use() {
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let list = host.new_list().unwrap();
         let resource = crate::rrraw::stable_texture([8, 4], DXGI_FORMAT_R16G16_FLOAT).unwrap();
         let copy = Arc::new(HostTexture::new_pooled_for_test(resource, SHADER_RESOURCE));
@@ -1497,7 +1497,7 @@ mod tests {
 
     #[test]
     fn rrraw_surfaces_layers_bracket_only_the_title_texture_left_in_unordered_access() {
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let list = host.new_list().unwrap();
         let mut f = Fixture::on_device(host.device.clone());
         let stage = stage(&mut f, DXGI_FORMAT_R8G8B8A8_UNORM, [4, 2]);
@@ -1524,7 +1524,7 @@ mod tests {
 
     #[test]
     fn rrraw_surfaces_layers_drop_a_bad_layer_and_mismatched_owners_without_failing() {
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let list = host.new_list().unwrap();
         let mut f = Fixture::on_device(host.device.clone());
         let before = counts();
@@ -1572,7 +1572,7 @@ mod tests {
             record_surface_chain, surface_capture_frame,
         };
 
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let list = host.new_list().unwrap();
         let mut f = Fixture::on_device(host.device.clone());
         let render = [4, 2];

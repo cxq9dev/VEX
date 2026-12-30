@@ -6839,6 +6839,22 @@ mod table_lock_tests {
     /// is written by it alone and read by no draw meanwhile.
     #[test]
     fn concurrent_rewrites_in_any_table_order_stress() {
+        const CASE: &str = "LARP_TEST_THIN_STRESS_ISOLATED";
+        if std::env::var_os(CASE).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CASE, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed;"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
         const BASE: usize = 64;
         const SPAN: usize = 8;
         static WRITERS: [AtomicUsize; SPAN] = [const { AtomicUsize::new(0) }; SPAN];

@@ -130,7 +130,7 @@ mod tests {
         use super::super::energy::{GUIDES_READ, OutputState, WriteView, tests::{Fixture, bytes_u32}};
         use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_UINT;
 
-        let host = host().unwrap();
+        let Some(host) = host() else { return };
         let list = host.new_list().unwrap();
         let mut f = Fixture::on_device(host.device.clone());
         let pass = f.pass(

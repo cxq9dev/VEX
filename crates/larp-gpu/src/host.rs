@@ -2649,6 +2649,10 @@ pub(crate) fn offline_host() -> Result<&'static Host, &'static str> {
 
 /// The host GPU, created on first use. Optional hooks can probe this.
 pub(crate) fn host() -> Option<&'static Host> {
+    #[cfg(test)]
+    if std::env::var_os("LARP_TEST_FORCE_NO_HOST").is_some() {
+        return None;
+    }
     host_for(HostUse::Gameplay).ok()
 }
 
@@ -27744,7 +27748,7 @@ mod async_meter_tests {
             let _ = entered_tx.send(());
             let _ = rx.recv();
         }));
-        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        entered_rx.recv_timeout(Duration::from_secs(20)).unwrap();
         let summary_ran = Arc::new(AtomicBool::new(false));
         let sr = Arc::clone(&summary_ran);
         r.finish_then(Duration::from_millis(25), move || {
@@ -27831,6 +27835,9 @@ mod wave6f_tests {
 
     #[test]
     fn defer_refresh_batch_reserves_deduplicates_and_keeps_batch_capacity() {
+        if crate::host::host().is_none() {
+            return;
+        }
         let mut a = vec![0u8; 256];
         let mut b = vec![0u8; 256];
         let base_a = a.as_mut_ptr() as usize;

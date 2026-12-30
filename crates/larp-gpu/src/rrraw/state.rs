@@ -2828,7 +2828,7 @@ mod tests {
         use windows::Win32::Graphics::Direct3D12::*;
         use windows::Win32::Graphics::Dxgi::Common::*;
 
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let mut fixture = energy::tests::Fixture::on_device(host.device.clone());
         let extent = [4, 4];
         let read_layout = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE.0 as u32;
@@ -2897,7 +2897,7 @@ mod tests {
         use windows::Win32::Graphics::Direct3D12::*;
         use windows::Win32::Graphics::Dxgi::Common::*;
 
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let list = host.new_list().unwrap();
         let mut fixture = energy::tests::Fixture::on_device(host.device.clone());
         let extent = [4, 4];

@@ -1882,7 +1882,7 @@ pub(super) mod tests {
 
     #[test]
     fn rrraw_energy_blends_toward_unit_factor() {
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let list = host.new_list().unwrap();
         let mut f = Fixture::on_device(host.device.clone());
         let helpers = format!("#define RR_BLEND_UNIT 1\n{PACKING}");

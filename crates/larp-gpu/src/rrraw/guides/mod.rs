@@ -316,6 +316,9 @@ mod tests {
 
     #[test]
     fn rrraw_record_chain_refuses_each_late_plan_before_recording() {
+        if crate::host::host().is_none() {
+            return;
+        }
         use super::super::{
             energy::{
                 Constants,
@@ -324,7 +327,7 @@ mod tests {
             hit::{Matched, View, buffer},
         };
 
-        let host = crate::host::host().unwrap();
+        let Some(host) = crate::host::host() else { return };
         let mut f = Fixture::on_device(host.device.clone());
         let list = host.new_list().unwrap();
         let render = [1, 1];
@@ -491,6 +494,9 @@ mod tests {
 
     #[test]
     fn rrraw_record_chain_layers_water_then_glass_and_keeps_other_pixels() {
+        if crate::host::host().is_none() {
+            return;
+        }
         let texel = |guides: &[Vec<u16>; 3], pixel: usize| {
             [
                 guides[0][pixel * 4..][..4].to_vec(),

@@ -1896,7 +1896,9 @@ pub(crate) fn render_pipeline_progress_for_output(
 
     // 4. Count on the left, smoothed rate/ETA on the right, then memory note if throttled.
     let count_cy = bar.bottom() + s(8.0 + 6.5);
-    let count_txt = draw_text!("{} of {} pipelines ready", fmt_count(prog.made), fmt_count(prog.total));
+    // French card copy: the title is already "Compilation des shaders", so the
+    // count line follows the same language (display text only, keys untouched).
+    let count_txt = draw_text!("{} pipelines sur {} prêts", fmt_count(prog.made), fmt_count(prog.total));
     let pace_txt = update_pipeline_pace(prog.made, prog.total);
     let cf = s(10.0);
     if let Some(ref pace) = pace_txt {

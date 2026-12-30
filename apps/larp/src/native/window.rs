@@ -394,22 +394,26 @@ const fn theme_of(all: [u32; 8]) -> Theme {
     }
 }
 
-const SUNSET: Theme = theme_of([0x07142b, 0x17376e, 0x1e3e78, 0xf3f7ff, 0xa9c2e8, 0xff74be, 0x5eead4, 0xfbbf24]);
-const PRESETS: [(&str, Theme); 8] = [
-    ("sunset", SUNSET),
-    ("tequila", SUNSET),
-    ("ember", theme_of([0x0c0b0a, 0x26221f, 0x2a2522, 0xf5f2ee, 0xa89f96, 0xf97316, 0x4ade80, 0xfbbf24])),
+// Same VEX presets as launcher/src/palette.ts and larp-overlay/src/theme.rs:
+// [bg, surface_hover, border, fg, fg_muted, accent, ok, warn].
+const EMBER: Theme = theme_of([0x0a0714, 0x241a3e, 0x2b2142, 0xf5f1ff, 0xa99fc4, 0xc084fc, 0x4ade80, 0xfbbf24]);
+const PRESETS: [(&str, Theme); 10] = [
+    ("ember", EMBER),
     ("obsidian", theme_of([0x0c0c0c, 0x222222, 0x262626, 0xf2f2f2, 0xa3a3a3, 0xf5f5f5, 0x7fa68a, 0xbfa06c])),
-    ("paper", theme_of([0xf7f6f3, 0xe5e2db, 0xdedbd4, 0x141413, 0x52504c, 0x141413, 0x3f6b4b, 0x8f6c2e])),
+    ("paper", theme_of([0xf7f6f3, 0xe5e2db, 0xdedbd4, 0x141413, 0x52504c, 0x141413, 0x3f6b4b, 0x7e5b20])),
+    ("vice", theme_of([0x0b0714, 0x291c40, 0x32224c, 0xfff6fb, 0xc4b1d8, 0xff4d8d, 0x2ee6c5, 0xffb454])),
+    ("ocean", theme_of([0x06111a, 0x19354d, 0x1f3f59, 0xeef9ff, 0x9dc3d8, 0x18e0d0, 0x3ef0a8, 0xffc266])),
+    ("sunset", theme_of([0x120a0d, 0x362029, 0x472a36, 0xfff5ee, 0xd1aeb9, 0xff9442, 0x34e0b8, 0xffd166])),
+    ("tequila", theme_of([0x120a0d, 0x362029, 0x472a36, 0xfff5ee, 0xd1aeb9, 0xff9442, 0x34e0b8, 0xffd166])),
     ("zinc", theme_of([0x18181b, 0x313138, 0x32323a, 0xf4f4f6, 0xa1a1aa, 0xf4f4f6, 0x7ea68d, 0xc2a46e])),
-    ("chalk", theme_of([0xe6e6e4, 0xd0d0cc, 0xc4c4c0, 0x171717, 0x4a4a48, 0x1a1a1a, 0x386144, 0x876428])),
+    ("chalk", theme_of([0xe6e6e4, 0xd0d0cc, 0xc4c4c0, 0x171717, 0x4a4a48, 0x1a1a1a, 0x386144, 0x755318])),
     ("ink", theme_of([0x000000, 0x1d1d1d, 0x2c2c2c, 0xffffff, 0xc2c2c2, 0xffffff, 0xffffff, 0xb8b8b8])),
 ];
 
 impl Theme {
-    /// `sunset;bg=#07142b;accent=#ff74be`: a preset's name, and colours of its own.
+    /// `ember;bg=#0a0714;accent=#c084fc`: a preset's name, and colours of its own.
     fn parse(spec: &str) -> Theme {
-        let mut theme = SUNSET;
+        let mut theme = EMBER;
         for part in spec.split(';').map(str::trim) {
             let Some((key, value)) = part.split_once('=') else {
                 if let Some((_, preset)) = PRESETS.iter().find(|(name, _)| part.eq_ignore_ascii_case(name)) {
@@ -434,23 +438,24 @@ impl Theme {
         theme
     }
 
-    /// The gradient of the bar and of the line on top: the overlay's blue, pink and orange for Sunset, the accent's own else.
+    /// The gradient of the bar and of the line on top: built from the active preset's accent and warn.
     fn stops(&self) -> [Rgb; 3] {
-        if self.accent == SUNSET.accent {
-            return [rgb(0x3b82f6), rgb(0xff74be), rgb(0xffb347)];
-        }
         let end = mix(self.accent, self.warn, 0.35);
         [self.accent, mix(self.accent, end, 0.5), end]
     }
 
-    /// Text on the accent.
+    /// Text on the accent (dark ink for bright accents like VEX violet or Vice pink, white otherwise).
     fn on_accent(&self) -> Rgb {
-        if luma(self.accent) > 128.0 { [0x07, 0x0b, 0x14] } else { [0xff; 3] }
+        if luma(self.accent) > 0.18 { [0x14, 0x0a, 0x22] } else { [0xff; 3] }
     }
 }
 
 fn luma([r, g, b]: Rgb) -> f32 {
-    0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+    let lin = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
 /// `a` towards `b` by `t` (0 to 1).
@@ -948,8 +953,10 @@ mod tests {
 
     #[test]
     fn the_launchers_theme_is_taken() {
-        assert_eq!(Theme::parse(""), SUNSET);
-        assert_eq!(Theme::parse("sunset;bg=#07142b;accent=#ff74be"), SUNSET);
+        assert_eq!(Theme::parse(""), EMBER);
+        assert_eq!(Theme::parse("ember;bg=#0a0714;accent=#c084fc"), EMBER);
+        assert_eq!(Theme::parse("vice").accent, rgb(0xff4d8d));
+        assert_eq!(Theme::parse("ocean").accent, rgb(0x18e0d0));
         let own = Theme::parse("ink;accent=#ff5500;fg=#zz0000;what=#112233");
         assert_eq!((own.bg, own.accent, own.fg), ([0; 3], [0xff, 0x55, 0], [0xff; 3]));
     }

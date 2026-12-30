@@ -1,12 +1,11 @@
-//! Theme palette and Glassmorphism design tokens for Tequila in-game overlays.
+//! Theme palette and Glassmorphism design tokens for VEX in-game overlays.
 //!
-//! Mirrors the Tequila launcher's CSS design tokens (`launcher/src/theme.css`,
-//! `launcher/src/tequila-ui.css`, `launcher/src/shell.css`), defaulting to the
-//! signature **Sunset** theme (deep midnight navy glass, Vice Sunset pink/coral
-//! & warm Tequila amber accents, ice-blue glass borders, and the Chrome-Pink-Cobalt
-//! top horizon beam) while preserving 100% compatibility with every
-//! `LARP_OVERLAY_THEME` preset (`sunset`/`tequila`, `ember`, `obsidian`, `paper`,
-//! `zinc`, `chalk`, `ink`) and custom `key=#rrggbb` token overrides.
+//! Mirrors the VEX launcher's palette tokens (`launcher/src/palette.ts`,
+//! matching `larp-overlay`'s theme presets), defaulting to VEX **Ember**
+//! (deep violet `#0a0714` glass and violet `#c084fc` accent) while supporting
+//! every `LARP_OVERLAY_THEME` preset (`ember`, `obsidian`, `paper`, `vice`,
+//! `ocean`, `sunset`/`tequila`, `zinc`, `chalk`, `ink`) and custom
+//! `key=#rrggbb` token overrides.
 
 use std::sync::OnceLock;
 
@@ -26,7 +25,7 @@ pub(crate) mod metrics {
 }
 
 /// Base 13-token palette shared by every in-game overlay (F9 performance HUD,
-/// F10 Tequila settings menu, pipeline progress bar, and advisor alerts).
+/// F10 settings menu, pipeline progress bar, and advisor alerts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OverlayPalette {
     pub(crate) name: &'static str,
@@ -79,38 +78,76 @@ pub(crate) fn luma([r, g, b]: [u8; 3]) -> f32 {
 
 impl OverlayPalette {
     /// The Tequila launcher's default theme ("sunset").
+    /// VEX Sunset (dusk and amber gold on warm plum), mirrors palette.ts.
     pub(crate) const SUNSET: Self = Self {
         name: "SUNSET",
-        bg: [0x07, 0x14, 0x2b],
-        bg_elevated: [0x0b, 0x1d, 0x3d],
-        surface: [0x11, 0x29, 0x54],
-        surface_hover: [0x17, 0x37, 0x6e],
-        border: [0x1e, 0x3e, 0x78],
-        border_strong: [0x39, 0x68, 0xb8],
-        fg: [0xf3, 0xf7, 0xff],
-        fg_muted: [0xa9, 0xc2, 0xe8],
-        fg_subtle: [0x6d, 0x8c, 0xc0],
-        accent: [0xff, 0x74, 0xbe],
-        ok: [0x5e, 0xea, 0xd4],
+        bg: [0x12, 0x0a, 0x0d],
+        bg_elevated: [0x1c, 0x10, 0x15],
+        surface: [0x28, 0x17, 0x1e],
+        surface_hover: [0x36, 0x20, 0x29],
+        border: [0x47, 0x2a, 0x36],
+        border_strong: [0x75, 0x43, 0x56],
+        fg: [0xff, 0xf5, 0xee],
+        fg_muted: [0xd1, 0xae, 0xb9],
+        fg_subtle: [0x96, 0x6e, 0x7b],
+        accent: [0xff, 0x94, 0x42],
+        ok: [0x34, 0xe0, 0xb8],
+        warn: [0xff, 0xd1, 0x66],
+        danger: [0xff, 0x4f, 0x79],
+    };
+
+    /// Default VEX preset ("VEX" in the launcher): deep violet & magenta.
+    pub(crate) const EMBER: Self = Self {
+        name: "EMBER",
+        bg: [0x0a, 0x07, 0x14],
+        bg_elevated: [0x12, 0x0d, 0x20],
+        surface: [0x1a, 0x13, 0x2e],
+        surface_hover: [0x24, 0x1a, 0x3e],
+        border: [0x2b, 0x21, 0x42],
+        border_strong: [0x48, 0x36, 0x6b],
+        fg: [0xf5, 0xf1, 0xff],
+        fg_muted: [0xa9, 0x9f, 0xc4],
+        fg_subtle: [0x74, 0x6a, 0x91],
+        accent: [0xc0, 0x84, 0xfc],
+        ok: [0x4a, 0xde, 0x80],
         warn: [0xfb, 0xbf, 0x24],
         danger: [0xfb, 0x71, 0x85],
     };
 
-    pub(crate) const EMBER: Self = Self {
-        name: "EMBER",
-        bg: [0x0c, 0x0b, 0x0a],
-        bg_elevated: [0x14, 0x12, 0x10],
-        surface: [0x1c, 0x19, 0x17],
-        surface_hover: [0x26, 0x22, 0x1f],
-        border: [0x2a, 0x25, 0x22],
-        border_strong: [0x43, 0x3b, 0x35],
-        fg: [0xf5, 0xf2, 0xee],
-        fg_muted: [0xa8, 0x9f, 0x96],
-        fg_subtle: [0x73, 0x6a, 0x62],
-        accent: [0xf9, 0x73, 0x16],
-        ok: [0x4a, 0xde, 0x80],
-        warn: [0xfb, 0xbf, 0x24],
-        danger: [0xf8, 0x71, 0x71],
+    /// VEX Vice: midnight plum & sunset pink.
+    pub(crate) const VICE: Self = Self {
+        name: "VICE",
+        bg: [0x0b, 0x07, 0x14],
+        bg_elevated: [0x14, 0x0d, 0x21],
+        surface: [0x1d, 0x13, 0x2e],
+        surface_hover: [0x29, 0x1c, 0x40],
+        border: [0x32, 0x22, 0x4c],
+        border_strong: [0x5a, 0x38, 0x80],
+        fg: [0xff, 0xf6, 0xfb],
+        fg_muted: [0xc4, 0xb1, 0xd8],
+        fg_subtle: [0x87, 0x71, 0xa1],
+        accent: [0xff, 0x4d, 0x8d],
+        ok: [0x2e, 0xe6, 0xc5],
+        warn: [0xff, 0xb4, 0x54],
+        danger: [0xff, 0x5c, 0x6c],
+    };
+
+    /// VEX Ocean: deep navy & neon aqua.
+    pub(crate) const OCEAN: Self = Self {
+        name: "OCEAN",
+        bg: [0x06, 0x11, 0x1a],
+        bg_elevated: [0x0b, 0x1b, 0x29],
+        surface: [0x11, 0x26, 0x38],
+        surface_hover: [0x19, 0x35, 0x4d],
+        border: [0x1f, 0x3f, 0x59],
+        border_strong: [0x32, 0x68, 0x8f],
+        fg: [0xee, 0xf9, 0xff],
+        fg_muted: [0x9d, 0xc3, 0xd8],
+        fg_subtle: [0x62, 0x89, 0xa1],
+        accent: [0x18, 0xe0, 0xd0],
+        ok: [0x3e, 0xf0, 0xa8],
+        warn: [0xff, 0xc2, 0x66],
+        danger: [0xff, 0x66, 0x7a],
     };
 
     pub(crate) const OBSIDIAN: Self = Self {
@@ -143,7 +180,7 @@ impl OverlayPalette {
         fg_subtle: [0x82, 0x7f, 0x78],
         accent: [0x14, 0x14, 0x13],
         ok: [0x3f, 0x6b, 0x4b],
-        warn: [0x8f, 0x6c, 0x2e],
+        warn: [0x7e, 0x5b, 0x20],
         danger: [0x94, 0x3d, 0x3d],
     };
 
@@ -161,7 +198,7 @@ impl OverlayPalette {
         accent: [0xf4, 0xf4, 0xf6],
         ok: [0x7e, 0xa6, 0x8d],
         warn: [0xc2, 0xa4, 0x6e],
-        danger: [0xc2, 0x78, 0x7c],
+        danger: [0xc6, 0x7d, 0x81],
     };
 
     pub(crate) const CHALK: Self = Self {
@@ -177,7 +214,7 @@ impl OverlayPalette {
         fg_subtle: [0x72, 0x72, 0x6f],
         accent: [0x1a, 0x1a, 0x1a],
         ok: [0x38, 0x61, 0x44],
-        warn: [0x87, 0x64, 0x28],
+        warn: [0x75, 0x53, 0x18],
         danger: [0x8c, 0x38, 0x38],
     };
 
@@ -204,6 +241,8 @@ impl OverlayPalette {
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
             "paper" => Some(Self::PAPER),
+            "vice" => Some(Self::VICE),
+            "ocean" => Some(Self::OCEAN),
             "zinc" => Some(Self::ZINC),
             "chalk" => Some(Self::CHALK),
             "ink" => Some(Self::INK),
@@ -212,7 +251,7 @@ impl OverlayPalette {
     }
 
     pub(crate) fn parse(spec: &str) -> Self {
-        let mut p = Self::SUNSET;
+        let mut p = Self::EMBER;
         for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
             if let Some((key, val)) = part.split_once('=') {
                 if key.eq_ignore_ascii_case("preset") {
@@ -251,10 +290,6 @@ impl OverlayPalette {
 
     pub(crate) fn text(&self) -> [u8; 3] {
         blend(self.fg, self.fg_muted, 0.12)
-    }
-
-    pub(crate) fn is_sunset(&self) -> bool {
-        self.name == "SUNSET" && self.bg == Self::SUNSET.bg && self.accent == Self::SUNSET.accent
     }
 
     pub(crate) fn is_light(&self) -> bool {
@@ -339,81 +374,6 @@ pub(crate) struct GlassTheme {
 impl GlassTheme {
     pub(crate) fn from_palette(p: OverlayPalette) -> Self {
         let is_light = p.is_light();
-        let is_sunset = p.is_sunset();
-
-        if is_sunset {
-            // Signature Tequila Sunset: deep midnight navy glass, Vice pink/coral,
-            // Tequila warm amber, Cobalt-Sky depth, and soft ice-blue glass borders.
-            let pink = [0xff, 0x74, 0xbe];
-            let amber = [0xff, 0xb3, 0x47];
-            let cobalt = [0x25, 0x63, 0xeb];
-            let sky = [0x60, 0xa5, 0xfa];
-            return Self {
-                palette: p,
-                is_light: false,
-                shell_top: [0x07, 0x12, 0x2b, 214],
-                shell_bottom: [0x05, 0x0c, 0x1f, 222],
-                header_top: [0x06, 0x0f, 0x24, 120],
-                header_bottom: [0x0b, 0x1c, 0x42, 96],
-                footer_bg: [0x05, 0x0d, 0x20, 110],
-                card_top: [0x1f, 0x17, 0x4a, 150],
-                card_bottom: [0x17, 0x10, 0x38, 170],
-                card_nested: [0x26, 0x1b, 0x56, 170],
-                pill_rail_bg: [0x0e, 0x0a, 0x26, 200],
-                pill_bg: [0x24, 0x19, 0x4e, 190],
-                border_outer: [0xb4, 0xd6, 0xff, 54],
-                border_card: [0xb4, 0xd6, 0xff, 40],
-                border_focus: [0xff, 0x8a, 0xca, 148],
-                top_sheen: [0xd8, 0xea, 0xff, 56],
-                divider: [0xa0, 0xc8, 0xff, 34],
-                accent_primary: pink,
-                accent_warm: amber,
-                accent_cool: sky,
-                active_tab_start: pink,
-                active_tab_end: cobalt,
-                active_tab_fg: [0xff, 0xff, 0xff],
-                horizon_stops: [
-                    (0.00, [0x1d, 0x4e, 0xd8, 220]),
-                    (0.24, [0x60, 0xa5, 0xfa, 245]),
-                    (0.50, [0xff, 0xff, 0xff, 255]),
-                    (0.76, [0xff, 0x74, 0xbe, 255]),
-                    (1.00, [0xff, 0xb3, 0x47, 235]),
-                ],
-                glow_tl: [0xff, 0x74, 0xbe, 36],
-                glow_tr: [0xff, 0xb3, 0x47, 22],
-                glow_br: [0x3b, 0x82, 0xf6, 30],
-                row_alt: [0x22, 0x18, 0x4c, 48],
-                row_hover: [0x38, 0x82, 0xf6, 46],
-                row_sel_left: [0xff, 0x74, 0xbe, 52],
-                row_sel_right: [0x25, 0x63, 0xeb, 38],
-                row_sel_border: [0xff, 0x94, 0xd0, 118],
-                toggle_on_start: pink,
-                toggle_on_end: amber,
-                toggle_off_bg: [0x26, 0x1c, 0x52, 220],
-                toggle_thumb: [0xff, 0xff, 0xff],
-                slider_track: [0x2a, 0x1e, 0x58, 230],
-                slider_fill_start: pink,
-                slider_fill_end: amber,
-                keycap_bg: [0x24, 0x19, 0x4e, 215],
-                keycap_border: [0xb4, 0xd6, 0xff, 64],
-                shadow_rgb: [0x02, 0x05, 0x12],
-                shadow_alpha: 0.62,
-                metric: sky,
-                meter_track: [0x2a, 0x1e, 0x58, 200],
-                // Vice night: navy into violet into plum, like a Miami sky after dusk.
-                shell_vice: Some([
-                    (0.00, [0x0b, 0x10, 0x30, 255]),
-                    (0.55, [0x1b, 0x0f, 0x34, 255]),
-                    (1.00, [0x40, 0x16, 0x38, 255]),
-                ]),
-                graph_stops: Some([
-                    (0.00, [0x3b, 0x82, 0xf6, 255]),
-                    (0.55, [0xff, 0x74, 0xbe, 255]),
-                    (1.00, [0xff, 0xb3, 0x47, 255]),
-                ]),
-            };
-        }
-
         if is_light {
             let accent_fg = [0xfd, 0xfd, 0xfc];
             let warm = p.warn;
@@ -475,8 +435,8 @@ impl GlassTheme {
             };
         }
 
-        // Dark custom / non-Sunset presets (Ember, Obsidian, Zinc, Ink, custom overrides).
-        let active_fg = if luma(p.accent) > 155.0 { p.bg } else { [0xff, 0xff, 0xff] };
+        // Dark presets (VEX Ember, Sunset, Vice, Ocean, Obsidian, Zinc, Ink, custom overrides).
+        let active_fg = if luma(p.accent) > 138.0 { p.bg } else { [0xff, 0xff, 0xff] };
         let accent_end = blend(p.accent, p.warn, 0.35);
         Self {
             palette: p,
@@ -520,7 +480,7 @@ impl GlassTheme {
             toggle_on_start: p.accent,
             toggle_on_end: accent_end,
             toggle_off_bg: rgba(p.surface, 230),
-            toggle_thumb: if luma(p.accent) > 200.0 { p.bg } else { [0xff, 0xff, 0xff] },
+            toggle_thumb: if luma(p.accent) > 138.0 { p.bg } else { [0xff, 0xff, 0xff] },
             slider_track: rgba(p.surface_hover, 230),
             slider_fill_start: p.accent,
             slider_fill_end: accent_end,
@@ -543,7 +503,7 @@ pub(crate) fn palette() -> &'static OverlayPalette {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::SUNSET)
+            .unwrap_or(OverlayPalette::EMBER)
     })
 }
 

@@ -3637,7 +3637,7 @@ mod tests {
         assert!(render_menu(&model, 320, 200, &sunset).is_none());
 
         // Every LARP_OVERLAY_THEME preset renders cleanly.
-        for preset in ["sunset", "ember", "obsidian", "paper", "zinc", "chalk", "ink"] {
+        for preset in ["sunset", "ember", "obsidian", "paper", "vice", "ocean", "zinc", "chalk", "ink"] {
             let p = OverlayPalette::parse(preset);
             let theme = GlassTheme::from_palette(p);
             let (canvas, _) = render_menu(&model, 1280, 720, &theme)

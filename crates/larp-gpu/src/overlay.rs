@@ -2452,15 +2452,24 @@ mod theme_tests {
     }
 
     #[test]
-    fn launcher_sunset_string_selects_the_vice_glass() {
-        // Exactly what the launcher sets in LARP_OVERLAY_THEME for its default theme.
-        let spec = "sunset;bg=#07142b;bg-elevated=#0b1d3d;surface=#112954;surface-hover=#17376e;\
-                    border=#1e3e78;border-strong=#3968b8;fg=#f3f7ff;fg-muted=#a9c2e8;fg-subtle=#6d8cc0;\
-                    accent=#ff74be;accent-fg=#07142b;ok=#5eead4;warn=#fbbf24;danger=#fb7185";
-        let palette = OverlayPalette::parse(spec);
-        assert!(palette.is_sunset());
-        let glass = theme::GlassTheme::from_palette(palette);
-        assert!(glass.shell_vice.is_some() && glass.graph_stops.is_some());
+    fn launcher_presets_match_vex_palette_tokens() {
+        // Exactly what the launcher sets in LARP_OVERLAY_THEME for its default VEX theme.
+        assert_eq!(OverlayPalette::parse("ember"), OverlayPalette::EMBER);
+        assert_eq!(OverlayPalette::parse("").bg, [0x0a, 0x07, 0x14]);
+        assert_eq!(OverlayPalette::EMBER.accent, [0xc0, 0x84, 0xfc]);
+        assert_eq!(OverlayPalette::VICE.accent, [0xff, 0x4d, 0x8d]);
+        assert_eq!(OverlayPalette::VICE.bg, [0x0b, 0x07, 0x14]);
+        assert_eq!(OverlayPalette::OCEAN.accent, [0x18, 0xe0, 0xd0]);
+        assert_eq!(OverlayPalette::OCEAN.bg, [0x06, 0x11, 0x1a]);
+        assert_eq!(OverlayPalette::SUNSET.accent, [0xff, 0x94, 0x42]);
+        assert_eq!(OverlayPalette::SUNSET.bg, [0x12, 0x0a, 0x0d]);
+
+        let glass = theme::GlassTheme::from_palette(OverlayPalette::parse("vice;accent=#123456"));
+        assert_eq!(glass.palette.accent, [0x12, 0x34, 0x56]);
+        assert_eq!(glass.palette.bg, OverlayPalette::VICE.bg);
+        // VEX violet accent uses the dark preset bg as foreground ink (like accent-fg in palette.ts).
+        let ember_glass = theme::GlassTheme::from_palette(OverlayPalette::EMBER);
+        assert_eq!(ember_glass.active_tab_fg, OverlayPalette::EMBER.bg);
     }
 
     #[test]
@@ -2468,9 +2477,11 @@ mod theme_tests {
         assert_eq!(OverlayPalette::parse("ember"), OverlayPalette::EMBER);
         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
+        assert_eq!(OverlayPalette::parse("vice"), OverlayPalette::VICE);
+        assert_eq!(OverlayPalette::parse("ocean"), OverlayPalette::OCEAN);
         assert_eq!(OverlayPalette::parse("sunset"), OverlayPalette::SUNSET);
         assert_eq!(OverlayPalette::parse("tequila"), OverlayPalette::SUNSET);
-        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::SUNSET);
+        assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::EMBER);
 
         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);

@@ -1096,32 +1096,48 @@ mod tests {
         }
     }
 
-    fn clean_test_root(tag: &str) -> std::path::PathBuf {
-        let mut candidates = vec![std::env::temp_dir()];
+    fn clean_test_root(tag: &str, sub: &str) -> std::path::PathBuf {
+        let mut bases = Vec::new();
+        if let Ok(canon) = std::fs::canonicalize(std::env::temp_dir()) {
+            let s = canon.to_string_lossy().to_string();
+            bases.push(canon);
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                bases.push(std::path::PathBuf::from(rest));
+            }
+        }
+        bases.push(std::env::temp_dir());
         #[cfg(windows)]
         {
-            candidates.push(std::path::PathBuf::from(r"C:\Windows\Temp"));
-            candidates.push(std::path::PathBuf::from(r"C:\ProgramData"));
+            bases.push(std::path::PathBuf::from(r"C:\Windows\Temp"));
+            bases.push(std::path::PathBuf::from(r"C:\ProgramData"));
         }
-        for base in candidates {
-            if !local(&base) {
+        for base in bases {
+            let probe_root = base.join(format!("vex-nr-probe-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&probe_root);
+            let probe_target = if sub.is_empty() { probe_root.clone() } else { probe_root.join(sub) };
+            if std::fs::create_dir_all(&probe_target).is_err() {
+                let _ = std::fs::remove_dir_all(&probe_root);
                 continue;
             }
-            let clean_ancestors = base.ancestors().all(|p| matches!(open_component(p, true), Ok(Some(_))));
-            if !clean_ancestors {
+            if std::fs::write(probe_target.join(RUNTIME), b"probe").is_err() {
+                let _ = std::fs::remove_dir_all(&probe_root);
                 continue;
             }
-            let root = base.join(format!("{tag}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            std::fs::create_dir(&root).unwrap();
-            return root;
+            let ok = matches!(local_copy(&probe_target), Ok(Some(_)));
+            let _ = std::fs::remove_dir_all(&probe_root);
+            if ok {
+                let root = base.join(format!("{tag}-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&root);
+                std::fs::create_dir_all(&root).unwrap();
+                return root;
+            }
         }
-        panic!("no clean non-redirected local temp folder available");
+        panic!("no local non-redirected temp folder passes local_copy");
     }
 
     #[test]
     fn missing_or_tampered_compatibility_gives_f10_guidance() {
-        let root = clean_test_root("larp-nr-compat");
+        let root = clean_test_root("larp-nr-compat", "dlss-nr-compat");
         let compat = root.join("dlss-nr-compat");
         std::fs::create_dir_all(&compat).unwrap();
         assert!(matches!(compatibility(&root), Err(MISSING)));
@@ -1220,7 +1236,7 @@ mod tests {
 
     #[test]
     fn ordinary_local_model_is_pinned_and_still_requires_a_signature() {
-        let root = clean_test_root("larp-nr-path");
+        let root = clean_test_root("larp-nr-path", "");
         let path = root.join(RUNTIME);
         std::fs::write(&path, b"unsigned model").unwrap();
         let direct = local_copy(&root).unwrap().unwrap();

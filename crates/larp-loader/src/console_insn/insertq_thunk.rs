@@ -537,6 +537,7 @@ mod tests {
 
     #[test]
     fn a_site_becomes_a_call_and_a_nop_of_its_length() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         assert_eq!(
             site_bytes(0x1234, 6),
             Some([0xE8, 0x34, 0x12, 0, 0, 0x90, 0, 0])
@@ -551,6 +552,7 @@ mod tests {
 
     #[test]
     fn a_span_holds_the_site_or_there_is_none() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         assert_eq!(span(0x1000, 7), Some((0x1000, 8)));
         assert_eq!(span(0x1003, 6), Some((0x1000, 16)));
         assert_eq!(span(0x1006, 6), Some((0x1000, 16)));
@@ -560,6 +562,7 @@ mod tests {
 
     #[test]
     fn fields_past_bit_63_are_left_to_emulation() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         assert!(layout(1, 2, 16, 56).is_none());
         assert!(layout(1, 2, 0, 1).is_none());
         assert!(layout(1, 2, 0, 0).is_some());
@@ -570,6 +573,7 @@ mod tests {
     /// allocated by a 5-byte prolog, nothing at the `ret`.
     #[test]
     fn the_unwind_data_matches_the_prolog() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         for (dst, src) in [(1, 2), (9, 14), (0, 0)] {
             let slot = layout(dst, src, 8, 0).expect("a thunk");
             assert_eq!(slot.bytes[..5], PROLOG);
@@ -597,6 +601,7 @@ mod tests {
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn thunks_do_what_the_emulator_does_and_keep_everything_else() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use std::arch::x86_64::__m128i;
         use windows_sys::Win32::System::Memory::{
             MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualFree,
@@ -699,6 +704,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn tried_table_updates_in_place_and_stops_at_capacity() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use super::host::{forget_patch_in, has_free_slot_in, remember_in, tried_in};
         use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -743,6 +749,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn replace_rejects_full_table_and_bad_length_before_placing() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use super::host::{Pool, State, remember_in, replace_with};
         use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -792,6 +799,7 @@ mod tests {
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn placing_more_thunks_keeps_existing_thunks_executable_concurrently() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use super::host::Pool;
         use std::arch::x86_64::__m128i;
         use std::sync::Arc;
@@ -912,6 +920,7 @@ mod tests {
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn concurrent_faults_honor_the_switch_and_resume_at_registered_calls() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, RtlLookupFunctionEntry};
 
         // Private image code for an 8-byte and a 16-byte patch span. Never
@@ -995,6 +1004,7 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     fn insertq_cost_emulated_and_as_a_thunk() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use std::time::Instant;
         use windows_sys::Win32::Foundation::EXCEPTION_ILLEGAL_INSTRUCTION;
         use windows_sys::Win32::System::Diagnostics::Debug::{

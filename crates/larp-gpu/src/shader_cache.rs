@@ -1168,6 +1168,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn source_basis_when_no_profile_matches() {
+    let build = [1_u8; 32];
+    let rules = [9_u8; 32];
+    let expected = cache_key("shader.dxil", &build, false, false, &rules, b"profile-a-source");
+    // A candidate built for another source basis or build never matches this request's basis.
+    let other_source = cache_key("shader.dxil", &build, false, false, &rules, b"profile-b-source");
+    let other_build = cache_key("shader.dxil", &[2_u8; 32], false, false, &rules, b"profile-a-source");
+    assert_ne!(expected, other_source, "different source basis must not share a key");
+    assert_ne!(expected, other_build, "different build basis must not share a key");
+    // Only the exact matching source basis reproduces the key.
+    assert_eq!(expected, cache_key("shader.dxil", &build, false, false, &rules, b"profile-a-source"));
+    }
+
+    #[test]
+    fn output_key_moves_iff_digest_moves() {
+    let build = [3_u8; 32];
+    let rules_a = [10_u8; 32];
+    let rules_b = [12_u8; 32];
+    for (wave32, diagnostics) in [(false, false), (true, false), (false, true), (true, true)] {
+        let same_a = cache_key("shader.dxil", &build, wave32, diagnostics, &rules_a, b"container-a");
+        let repeat_a = cache_key("shader.dxil", &build, wave32, diagnostics, &rules_a, b"container-a");
+        let moved_b = cache_key("shader.dxil", &build, wave32, diagnostics, &rules_b, b"container-a");
+        assert_eq!(same_a, repeat_a, "identical input must keep the output key stable");
+        assert_ne!(same_a, moved_b, "output key must move when the input digest moves");
+    }
+    }
+
+    #[test]
     fn preparation_and_live_translation_choose_the_same_binding_abi() {
         for actual in ["vertex", "pixel", "compute", "mesh"] {
             for replacement in [None, Some(actual), Some("compute")] {

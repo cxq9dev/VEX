@@ -137,3 +137,17 @@ fn only_modules_declared_for_tests_are_left_out() {
         );
     }
 }
+
+/// The in-tree source manifest (table of source texts keying the translator)
+/// holds complete non-empty UTF-8 source files with no duplicate entries.
+#[test]
+fn manifest_in_tree_parses() {
+    let sources = larp_shader::sources();
+    assert!(!sources.is_empty(), "translator source manifest must not be empty");
+    let mut seen = HashSet::with_capacity(sources.len());
+    for source in sources {
+        assert!(!source.is_empty() && !source.contains('\0'), "manifest entry must be non-empty source text");
+        assert!(source.contains('\n'), "manifest entry should hold a complete source file");
+        assert!(seen.insert(*source), "manifest must not list the same source file twice");
+    }
+}

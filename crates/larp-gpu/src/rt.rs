@@ -13089,7 +13089,7 @@ mod prebuilt_tests {
     }
 
     fn with_slabs(test: impl FnOnce(&ID3D12Device)) {
-        let _serial = SLAB_TEST.lock().unwrap();
+        let _serial = SLAB_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let Some(device) = warp_device() else {
             eprintln!("no WARP device: structure lease test skipped");
             return;
@@ -13240,7 +13240,9 @@ mod prebuilt_tests {
             let base = small.gpu;
             drop((large, small));
             assert_eq!(slabs().oversized_spares.len(), 2);
-            let size = 3 << 20;
+            // Pick a size that fits `small` (one slab) and is below half of `large`
+            // (two slabs) regardless of whether the host card has tight VRAM.
+            let size = slab - 256;
             let compact = Lease::take_with(SlabPool::Compact, size, false, |bytes, own| {
                 assert!(own);
                 assert_eq!(bytes, size);

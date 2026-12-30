@@ -110,6 +110,8 @@ pub fn sources() -> &'static [&'static str] {
         include_str!("emit/bitcode/verify.rs"),
         include_str!("emit/by_hash.rs"),
         include_str!("emit/by_hash/rounded_point_samples.rs"),
+        // Executable raw-reflection module raw_sites (not a static rule data table).
+        include_str!("emit/by_hash/rr_raw.rs"),
         include_str!("emit/const_fold.rs"),
         include_str!("emit/container.rs"),
         include_str!("emit/counted.rs"),

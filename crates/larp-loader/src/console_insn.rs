@@ -940,6 +940,12 @@ const R_BUSY: usize = 4;
 #[cfg(windows)]
 const R_CHANGED: usize = 5;
 
+#[cfg(test)]
+pub(crate) fn patch_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(windows)]
 unsafe fn patch_wait(op: Op, at: u64, code: &[u8]) {
     let (&[a, b, c], Some(new)) = (code, wait_patch(op)) else {
@@ -1440,6 +1446,7 @@ mod clzero_patch_tests {
 
     #[test]
     fn clzero_writes_private_copy_without_zeroing_the_shared_view() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Memory::{
             CreateFileMappingW, FILE_MAP_COPY, FILE_MAP_WRITE, MapViewOfFile, UnmapViewOfFile,
@@ -1485,6 +1492,7 @@ mod clzero_patch_tests {
 
     #[test]
     fn zero_loop_thunks_decode_cleanly_for_all_limit_regs() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         for with_stats in [false, true] {
             let stats_off = with_stats.then_some(THUNK_STATS_PAGE_OFFSET);
             for reg in 1..16u8 {
@@ -1531,6 +1539,7 @@ mod clzero_patch_tests {
 
     #[test]
     fn find_and_patch_zero_loops_rewrites_matching_site_and_skips_clzerod() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         let loop_bytes: [u8; 12] = [
             0x0F, 0x01, 0xFC,
             0x48, 0x83, 0xC0, 0x40,
@@ -1559,6 +1568,7 @@ mod clzero_patch_tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn native_zero_thunk_executes_and_zeroes_aligned_range_preserving_regs() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use windows_sys::Win32::System::Memory::{
             MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, VirtualAlloc, VirtualFree,
         };
@@ -1601,6 +1611,7 @@ mod clzero_patch_tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn forced_unaligned_thunk_clzero_emulates_through_emulate_on_any_cpu() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         use windows_sys::Win32::System::Memory::{
             MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, VirtualAlloc, VirtualFree,
         };
@@ -1662,6 +1673,7 @@ mod wait_patch_tests {
 
     #[test]
     fn cpuid_auto_skips_when_hardware_supports_mwaitx_and_enables_otherwise() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         assert!(!resolve_wait_patch(None, true));
         assert!(!resolve_wait_patch(Some("auto"), true));
         assert!(!resolve_wait_patch(Some("0"), true));
@@ -1684,6 +1696,7 @@ mod wait_patch_tests {
 
     #[test]
     fn rewritten_words_cover_the_bytes_inside_their_fetch_block() {
+        let _patch_guard = crate::console_insn::patch_test_lock();
         for offset in 0..64u64 {
             for len in 1..=8u64 {
                 let at = 0x7000 + offset;
@@ -1736,8 +1749,7 @@ mod wait_patch_exec_tests {
     }
 
     fn waits_lock() -> std::sync::MutexGuard<'static, ()> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        crate::console_insn::patch_test_lock()
     }
 
     fn alloc_code_page() -> *mut u8 {

@@ -1567,6 +1567,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn queued_loads_are_not_disk_loads() {
+    let counts = Counts::new();
+    counts.queue.store(2, Relaxed);
+    counts.queue_peak.store(2, Relaxed);
+    let refused = Mutex::new(BTreeMap::new());
+    let first = counts.cache_summary((0, 0, 0), 3, 1, &refused);
+    // Disk-loaded blobs are reported in loaded_with_blob, never conflated with queued work.
+    assert_eq!(first.loaded_with_blob, 3);
+    assert_eq!(first.made_without, 1);
+    assert_eq!(counts.queue.load(Relaxed), 2);
+    // More disk loads increase loaded_with_blob without inventing queued entries.
+    let again = counts.cache_summary((0, 0, 0), 5, 1, &refused);
+    assert_eq!(again.loaded_with_blob, 5);
+    assert_eq!(counts.queue.load(Relaxed), 2);
+    }
+
+
+    #[test]
     fn idle_loads_never_compile_on_miss_damage_refusal_or_demand() {
         let valid = || [header(b"blob").as_slice(), b"blob"].concat();
         let mut left = 8;

@@ -968,7 +968,7 @@ pub(super) fn paint_shell(canvas: &mut Canvas, shell: Rect, s: f32, theme: &Glas
     canvas.pop_clip();
 }
 
-fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32, color: [u8; 4]) -> Rect {
+pub(crate) fn draw_logo(canvas: &mut Canvas, x: f32, cy: f32, h: f32, color: [u8; 4]) -> Rect {
     // VEX wordmark in the brand display face: the in-game overlay no longer
     // shows the old Tequila script logo (no visible Tequila mention in-game).
     // The legacy 320x156 aspect is kept so header/pill layout stays stable.
@@ -1824,7 +1824,7 @@ pub(crate) fn render_pipeline_progress_for_output(
     let x = shell.x + s(14.0);
     let w = shell.w - s(28.0);
     let title_cy = shell.y + s(11.0 + 8.0);
-    let title = "Compiling shaders";
+    let title = "Compilation des shaders";
     let title_font = s(11.5);
 
     // 1. Reuse or paint the static shell, logo and title.

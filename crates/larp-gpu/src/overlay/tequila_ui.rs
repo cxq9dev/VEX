@@ -16,7 +16,9 @@
 //! `LARP_OVERLAY_THEME` presets.
 
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(test)]
+use std::sync::OnceLock;
 
 use super::tequila_perf::draw_text;
 use super::canvas::{Canvas, FontStyle, Rect, TextAlign};
@@ -24,11 +26,17 @@ use super::theme::{GlassTheme, blend, glass_theme, metrics, rgba};
 use super::{Band, Panel, Place, Row, Span, Tone};
 
 /// Embedded high-DPI chrome Tequila script logo (`320×156` premultiplied RGBA,
-/// zlib-compressed from `launcher/src/assets/tequila-logo.png`).
+/// zlib-compressed from `launcher/src/assets/tequila-logo.png`). The in-game
+/// overlays now draw the `VEX` wordmark instead (no visible Tequila mention),
+/// so the sprite decoder stays as a test-only asset integrity check.
+#[cfg(test)]
 const TEQUILA_LOGO_W: u32 = 320;
+#[cfg(test)]
 const TEQUILA_LOGO_H: u32 = 156;
+#[cfg(test)]
 static TEQUILA_LOGO_ZLIB: &[u8] = include_bytes!("tequila_logo.rgba.zlib");
 
+#[cfg(test)]
 fn tequila_logo_pixels() -> &'static [[u8; 4]] {
     static PIXELS: OnceLock<Vec<[u8; 4]>> = OnceLock::new();
     PIXELS.get_or_init(|| {
@@ -1013,11 +1021,11 @@ fn paint_header(canvas: &mut Canvas, model: &MenuModel, layout: &MenuLayout, the
     let p = &theme.palette;
     let cy = layout.header.center_y() + 1.0 * s;
 
-    // Chrome Tequila script logo.
-    let logo_h = 40.0 * s;
-    let logo_w = logo_h * (TEQUILA_LOGO_W as f32 / TEQUILA_LOGO_H as f32);
-    let logo_rect = Rect::new(layout.shell.x + 22.0 * s, cy - logo_h * 0.5, logo_w, logo_h);
-    canvas.draw_premul_rgba_bilinear(logo_rect, TEQUILA_LOGO_W, TEQUILA_LOGO_H, tequila_logo_pixels());
+    // VEX wordmark: the in-game overlays no longer show the old Tequila
+    // script logo (no visible Tequila mention in-game). The legacy 320x156
+    // footprint is kept so the header layout stays pixel-stable.
+    let logo_h = 26.0 * s;
+    super::tequila_perf::draw_logo(canvas, layout.shell.x + 22.0 * s, cy, logo_h, rgba(p.fg, 250));
 
     // Text tabs: the active one in white over a slim horizon-gradient line.
     let tab_font = 13.5 * s;
@@ -2097,7 +2105,7 @@ fn paint_footer(
     let cap_h = 22.0 * s;
 
     // Right-aligned Tequila version & theme tag.
-    let sig = draw_text!("TEQUILA v{} · {theme_name}", env!("CARGO_PKG_VERSION"));
+    let sig = draw_text!("VEX v{} · {theme_name}", env!("CARGO_PKG_VERSION"));
     let (sig_w, sig_h) = Canvas::measure_text(FontStyle::Numeric, 11.0 * s, &sig);
     let sig_x = foot.right() - 22.0 * s;
     canvas.draw_text(

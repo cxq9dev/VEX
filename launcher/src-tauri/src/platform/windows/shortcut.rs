@@ -56,6 +56,27 @@ fn string(buf: &[u16]) -> OsString {
     OsString::from_wide(&buf[..len])
 }
 
+/// Expand 8.3 short names (such as RUNNER~1 in temp paths) without resolving
+/// links, and compare paths the way NTFS does (case-insensitively).
+fn long_path(path: &Path) -> std::path::PathBuf {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLongPathNameW(name: *const u16, buf: *mut u16, len: u32) -> u32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut buf = vec![0u16; 32768];
+    let n = unsafe { GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+    if n == 0 || n as usize >= buf.len() {
+        return path.to_path_buf();
+    }
+    std::path::PathBuf::from(OsString::from_wide(&buf[..n as usize]))
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    long_path(a).to_string_lossy().eq_ignore_ascii_case(&long_path(b).to_string_lossy())
+}
+
 pub(crate) fn inspect(path: &Path, exe: &Path) -> Result<Option<Entry>> {
     inspect_file(&File::open(path)?, exe)
 }
@@ -83,7 +104,7 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
             link.GetArguments(&mut args)?;
             link.GetDescription(&mut description)?;
         }
-        if Path::new(&string(&target)) != exe {
+        if !same_path(&Path::new(&string(&target)), exe) {
             return Ok(None);
         }
         let args = string(&args);
@@ -102,9 +123,9 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
             link.GetWorkingDirectory(&mut folder)?;
             link.GetIconLocation(&mut icon, &mut index)?;
             let flags = link.cast::<IShellLinkDataList>()?.GetFlags()?;
-            Ok((Path::new(&string(&icon)) == exe
+            Ok((same_path(&Path::new(&string(&icon)), exe)
                 && index == 0
-                && Some(Path::new(&string(&folder))) == exe.parent()
+                && exe.parent().is_some_and(|p| same_path(&Path::new(&string(&folder)), p))
                 && link.GetHotkey()? == 0
                 && link.GetShowCmd()? == SW_SHOWNORMAL
                 && flags & SLDF_RUNAS_USER.0 as u32 == 0)

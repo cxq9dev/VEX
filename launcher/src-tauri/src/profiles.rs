@@ -461,7 +461,7 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
                     None => fs::remove_file(path).map_err(Into::into),
                 };
                 restore.context("profile-rollback")?;
-                return Err(error);
+                return Err(error.context("Creating profile configuration"));
             }
             return Ok((config, settings::parse(&after)));
         }
